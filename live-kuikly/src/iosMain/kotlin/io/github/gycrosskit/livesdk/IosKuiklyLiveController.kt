@@ -126,7 +126,7 @@ class IosKuiklyLiveController(private val onEvent: (String) -> Unit) {
                 audience = player
                 mount(player.view)
                 snapshots = scope.launch { player.snapshots.collect { snapshot ->
-                    onEvent(JSONObject().put("type", "snapshot").put("snapshot", JSONObject(snapshot.toKuiklyJson())).toString())
+                    onEvent(snapshot.toKuiklySnapshotEventJson().toString())
                 } }
             } catch (_: Exception) { onEvent(liveEventJson("joinFailed", -1, "iOS live bridge is not installed")) }
         } else if (!request.active) stop()

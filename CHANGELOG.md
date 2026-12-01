@@ -1,5 +1,10 @@
 # 更新记录
 
+## 1.1.6（Maven）
+
+- 三端 Kuikly 快照共用字段映射。Android 直接回调结构化 Map，iOS 和鸿蒙仅在原生桥接边界编码一次。
+- 保留字段、缺省值和会话代次合同；原生接线沿用 Git Pod `native-1.1.5` 和 OHPM `@gycrosskit/live-native@1.1.6`。
+
 ## 1.1.5（Maven / iOS）
 
 - Android、iOS、鸿蒙对齐腾讯 AtomicXCore 5.3.6 系列，各渠道的 IM 固定为 `9.1.7834`。

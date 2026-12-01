@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
+import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -151,17 +152,20 @@ class KuiklyLiveLifecycleTest {
         }
         parent.setViewTreeLifecycleOwner(owner)
         activity.get().setContentView(parent)
-        val events = mutableListOf<Map<*, *>>()
-        val callback: KuiklyRenderCallback = { events.add(it as Map<*, *>) }
+        val events = mutableListOf<Map<String, Any>>()
+        val callback: KuiklyRenderCallback = {
+            @Suppress("UNCHECKED_CAST")
+            events += it as Map<String, Any>
+        }
         val view = GycLiveView(activity.get())
-        view.setProp("liveEvent", callback)
         view.setProp("room", "{\"liveId\":\"test-room\"}")
         AndroidLiveSdkRuntime.updateSessionReady(true)
         try {
             // 真正 attach 到已 STARTED 的 owner；同步补发事件仍须等完整子树挂载。
             parent.addView(view)
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            assertTrue(events.any { it["type"] == "joinSucceeded" })
+            view.setProp("liveEvent", callback)
+            assertEquals(listOf("joinSucceeded", "snapshot"), events.map { it["type"] })
             fun snapshots() = events.filter { it["type"] == "snapshot" }.map { it["snapshot"] as Map<*, *> }
             val initial = snapshots().single()
             assertEquals(false, initial["loading"])
@@ -170,9 +174,22 @@ class KuiklyLiveLifecycleTest {
             assertEquals("Test host", ((initial["host"] as Map<*, *>)["owner"] as Map<*, *>)["name"])
 
             val first = ShadowLiveAudienceSession.latest
-            first.state.value = first.state.value.copy(audienceCount = 21)
+            val updated = first.state.value.copy(
+                audienceCount = 21,
+                audience = listOf(LiveAudienceUserSnapshot("viewer", "观众", "")),
+                messages = listOf(LiveAudienceMessageSnapshot(
+                    -7, 123.5, "viewer", "观众", "", "raw \"text\"", kind = LiveAudienceMessageKind.MEMBER_JOINED,
+                )),
+                likeEffectSequence = Int.MAX_VALUE.toLong() + 1,
+            )
+            first.state.value = updated
             shadowOf(android.os.Looper.getMainLooper()).idle()
             assertEquals(listOf(12, 21), snapshots().map { it["audienceCount"] })
+            val event = events.last { it["type"] == "snapshot" }
+            // Renderer 的转换方法是 internal；用真实实现核对嵌套 Map/List 和数值协议。
+            val rendererJson = Class.forName("com.tencent.kuikly.core.render.android.css.ktx.KuiklyRenderExtensionKt")
+                .getMethod("toJSONObject", Map::class.java).invoke(null, event) as org.json.JSONObject
+            assertEquals(updated, JSONObject(rendererJson.toString()).toLiveAudienceSnapshot())
             owner.lifecycle.currentState = Lifecycle.State.RESUMED
             shadowOf(android.os.Looper.getMainLooper()).idle()
             assertEquals(2, snapshots().size)

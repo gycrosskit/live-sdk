@@ -32,12 +32,12 @@ class KuiklyLiveEventDecodingTest {
             interactionReady = true,
             loading = false,
             pictureInPicture = true,
-            likeEffectSequence = 42L,
+            likeEffectSequence = Int.MAX_VALUE.toLong() + 42,
             host = LiveAudienceHostSnapshot("room", "Room", user, true, true, true, 99L),
             audience = listOf(user, LiveAudienceUserSnapshot("viewer", "Viewer", "")),
             audienceCount = 5,
         )
-        val event = JSONObject().put("type", "snapshot").put("snapshot", JSONObject(snapshot.toKuiklyJson()))
+        val event = JSONObject(snapshot.toKuiklySnapshotEventJson().toString())
 
         assertEquals(snapshot, event.toLiveAudienceSnapshot())
         assertFalse(event.dispatchLivePlaybackEvent(LivePlaybackCallbacks()))
