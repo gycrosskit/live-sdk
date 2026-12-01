@@ -32,7 +32,7 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
     private var destroyed = false
     private var playbackReady = false
     private var generation = 0L
-    private val pendingEvents = ArrayDeque<String>()
+    private val pendingEvents = ArrayDeque<Map<String, Any>>()
     private val observer = LifecycleEventObserver { _, _ -> reconcile() }
     private val applyRoom = Runnable {
         if (!destroyed && isAttachedToWindow) {
@@ -164,7 +164,7 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             audience = player
             addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
             snapshotJob = scope?.launch { player.snapshots.collect { snapshot ->
-                emit(JSONObject().put("type", "snapshot").put("snapshot", JSONObject(snapshot.toKuiklyJson())).toString())
+                emit(snapshot.toKuiklySnapshotEventMap())
             } }
         } else if (!request.active) stop()
     }
@@ -179,9 +179,13 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
     }
 
     private fun emit(value: String) {
+        if (!destroyed) emit(org.json.JSONObject(value).toMap())
+    }
+
+    private fun emit(value: Map<String, Any>) {
         if (destroyed) return
         val callback = event
-        if (callback != null) callback.invoke(org.json.JSONObject(value).toMap())
+        if (callback != null) callback.invoke(value)
         else {
             if (pendingEvents.size == 16) pendingEvents.removeFirst()
             pendingEvents.addLast(value)
