@@ -9,6 +9,9 @@ target 'LiveNativeConsumer' do
   native_source = tag ? { :git => 'https://github.com/gycrosskit/live-sdk.git', :tag => tag } :
     { :path => File.expand_path('../..', __dir__) }
   pod 'GycLiveNative', **native_source
+  pod 'AtomicXCore', :podspec => 'https://sdk-liteav-1252463788.cos.ap-hongkong.myqcloud.com/app/tuikit/download/release/5.3/AtomicXCore_5.3.6.podspec'
+  pod 'TXIMSDK_Plus_iOS_XCFramework', :podspec => 'https://cdn.cocoapods.org/Specs/2/2/b/TXIMSDK_Plus_iOS_XCFramework/9.1.7834/TXIMSDK_Plus_iOS_XCFramework.podspec.json'
+  pod 'TXLiteAVSDK_Professional', :podspec => 'https://cdn.cocoapods.org/Specs/1/b/8/TXLiteAVSDK_Professional/13.6.21648/TXLiteAVSDK_Professional.podspec.json'
 end
 
 post_install do |installer|

@@ -1,19 +1,21 @@
 # 鸿蒙观看接线（RC）
 
-当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)；本包 `1.1.3` 尚未发布。
+当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)；本包候选为 `1.1.6`。
 
-当前 `@gycrosskit/live-native@1.1.3` 配套 Maven `live-core` / `live-kuikly:1.1.3`，完整观看和静音预览统一由 AtomicPlayer 播放，成员事件及同会话 PiP 保留。Registry 查询、精确安装及编译结果以本版本 Release 收据为准，不能沿用旧 rc.3 的发布结果。源码已完成宿主本地编译与横向房间真机分项验收；旧 Registry rc.3 不包含这些修复。
+`@gycrosskit/live-native@1.1.6` 候选配套 Maven `live-core` / `live-kuikly:1.1.5`。完整观看和静音预览统一由 AtomicPlayer 播放，成员事件及同会话 PiP 接线保留。当前已完成本地 HAR 构建，实际直播行为待真机验收。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
 ## 依赖与注册
 
+发布后安装配套版本。
+
 ```bash
-ohpm install @gycrosskit/live-native@1.1.3
+ohpm install @gycrosskit/live-native@1.1.6
 ```
 
 
-HAR 精确依赖腾讯 `atomicxcore 5.2.2`、`imsdk 9.1.7818`、`liteavsdk_professional 13.5.9128` 和 Kuikly Render `2.29.1`。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。当前源码 Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
+当前源码候选精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。当前源码 Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
 
 在宿主原有外部 View 注册回调中追加以下注册，保留其他组件已有注册。组件自己的 `createArkUIView()` 创建 ArkUI 节点，宿主无需另接 Builder：
 
@@ -36,7 +38,7 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 和合康/康民开播端须在创建直播前成功执行 `TUIRoomEngine.callExperimentalAPI(JSON.stringify({api:'enableUnlimitedRoom',params:{enable:true}}))`；康民已部署页面包含此调用，和合康目前只在本地页面临时验证，尚未持久发布。该选项启用的 feedback 混流是已验证房间的播放前提，不能在鸿蒙观众端补调后让旧房间生效。详见[当前三端边界](../../docs/功能与平台差异.md#atomicplayer-统一方案与三端边界2026-10-27)。
 
-腾讯 5.2.2 的 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。其 `mixSurfaceController` 初始参数承接组件已有的 PiP controller，仍由 SDK 管理渲染与绑定；不复制厂商播放器或布局。`leaveChannel()` 返回 void 且吞掉异步错误，当前按该精确版本的等价 `EngineBridge.call('AtomicPlayer.leaveChannel', '{}', liveId)` 等待真实离房回执，再执行 `StoreFactory.didLeaveRoom`。这两处内部兼容接缝必须随 SDK 升级复核，不能将同步发出当成完成。频道终态及明确未进频道后的精确 `-2 / not in live room` 可幂等结算；其他错误或本地清理异常关闭准备门禁。
+腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。其 `mixSurfaceController` 初始参数承接组件已有的 PiP controller，仍由 SDK 管理渲染与绑定。`leaveChannel()` 仍返回 void，因此通过包入口导出的 `EngineBridge.call('AtomicPlayer.leaveChannel', '{}', liveId)` 等待真实离房回执。5.3.6 将 Store 生命周期迁入原生引擎，回执后用 `StoreFactory.removeStores` 清除已离房频道的缓存引用。频道终态及明确未进频道后的精确 `-2 / not in live room` 可幂等结算，其他错误或本地清理异常关闭准备门禁。
 
 消息和观众列表使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 

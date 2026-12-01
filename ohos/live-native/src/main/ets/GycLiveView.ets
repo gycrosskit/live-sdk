@@ -239,7 +239,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
   }
   private emit(event: LiveNativeEvent): void { if (!this.destroyed) this.nativeCallback?.(event); }
   playerViewParameters(session: NativeLiveSession): AtomicPlaybackViewParameters {
-    // shortcut: 5.2.2 的内部 ArkUI 节点接收同一 Surface controller；公开 PiP 接口可用后移除此参数适配。
+    // shortcut: 内部 ArkUI 节点接收同一 Surface controller；公开 PiP 接口可用后移除此参数适配。
     return { view: session.view, mixSurfaceController: this.surfaceController };
   }
   private playerSurfaceReady(): boolean {
