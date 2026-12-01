@@ -1,9 +1,8 @@
 import { AtomicPlayer, AtomicLiveController, AtomicLiveView, AtomicLiveViewType, BarrageStore,
   Barrage, BarrageType, LikeStore, LikeListener, LiveAudienceStore, LiveAudienceListener,
   LiveListStore, LiveInfo, LiveUserInfo, LoginStore, LoginStatus, ErrorInfo,
-  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager } from '@tencentcloud/atomicxcore';
+  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge } from '@tencentcloud/atomicxcore';
 import { common } from '@kit.AbilityKit';
-import { EngineBridge } from '@tencentcloud/atomicxcore/src/main/ets/engine/EngineBridge';
 import { StoreFactory } from '@tencentcloud/atomicxcore/src/main/ets/impl/common/StoreFactory';
 
 export interface LiveNativeEvent {
@@ -441,13 +440,14 @@ export class NativeLiveSession {
     cleanup.forEach(action => { try { action(); } catch (_) { cleanupFailed = true; } });
     try {
       if (this.joinAttempted) {
-        // shortcut: 5.2.2 的 leaveChannel 丢弃完成回执；升级到可等待的公开接口后移除该等价桥接。
+        // shortcut: AtomicPlayer.leaveChannel 仍返回 void；公开接口支持等待回执后再移除桥接。
         try { await EngineBridge.call('AtomicPlayer.leaveChannel', '{}', this.liveId); }
         catch (error) {
           const failure = error as ErrorInfo;
           if (this.joined && !this.channelEnded || failure.code !== -2 || failure.message !== 'not in live room') throw error as Error;
         }
-        StoreFactory.shared.didLeaveRoom(this.liveId);
+        // 5.3.6 由原生引擎结算 Store 生命周期，此处只撤掉已离房频道的缓存引用。
+        StoreFactory.shared.removeStores(this.liveId);
       }
       GycLiveClient.didClose(this, !cleanupFailed);
       if (cleanupFailed) throw new Error('SDK cleanup failed');

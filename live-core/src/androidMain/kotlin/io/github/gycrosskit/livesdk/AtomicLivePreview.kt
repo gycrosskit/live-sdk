@@ -3,10 +3,9 @@ package io.github.gycrosskit.livesdk
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import com.tencent.cloud.tuikit.engine.common.TUICommonDefine
-import com.tencent.cloud.tuikit.engine.room.TUIRoomDefine
 import io.trtc.tuikit.atomicxcore.api.view.CoreViewType
 import io.trtc.tuikit.atomicxcore.api.view.LiveCoreView
+import io.trtc.tuikit.atomicxcore.api.view.PlayCallback
 
 /**
  * Android Main 静音预览实现；容器和 Store 生命周期由预览控制器成对管理。
@@ -27,21 +26,21 @@ class AtomicLiveCorePreviewPlayback(
         previewView.startPreviewLiveStream(
             liveId,
             true,
-            object : TUIRoomDefine.PlayCallback {
-                override fun onPlaying(userId: String) {
+            object : PlayCallback {
+                override fun onPlaying(userId: String?) {
                     dispatch(callback::onPlaying)
                 }
 
-                override fun onLoading(userId: String) {
+                override fun onLoading(userId: String?) {
                     dispatch(callback::onLoading)
                 }
 
                 override fun onPlayError(
-                    userId: String,
-                    error: TUICommonDefine.Error,
-                    message: String,
+                    userId: String?,
+                    error: Int?,
+                    message: String?,
                 ) {
-                    dispatch { callback.onFailure(error.value, message) }
+                    dispatch { callback.onFailure(error ?: -1, message.orEmpty()) }
                 }
             },
         )

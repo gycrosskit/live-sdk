@@ -34,6 +34,7 @@ platform :ios, '15.0'
 use_frameworks!
 target 'NativeCompile' do
   pod 'GycLiveNative/Core', :path => ENV.fetch('GYC_IOS_SOURCE')
+  pod 'AtomicXCore', :podspec => 'https://sdk-liteav-1252463788.cos.ap-hongkong.myqcloud.com/app/tuikit/download/release/5.3/AtomicXCore_5.3.6.podspec'
   pod 'GycLiveNative/Renderer', :path => ENV.fetch('GYC_IOS_SOURCE')
 end
 POD
