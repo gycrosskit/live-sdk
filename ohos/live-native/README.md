@@ -1,8 +1,8 @@
 # 鸿蒙观看接线（RC）
 
-当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)；本包 `1.1.5` 尚未发布。
+当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)；本包候选为 `1.1.6`。
 
-`@gycrosskit/live-native@1.1.5` 候选配套 Maven `live-core` / `live-kuikly:1.1.5`。完整观看和静音预览统一由 AtomicPlayer 播放，成员事件及同会话 PiP 接线保留。当前已完成本地 HAR 构建，实际直播行为待真机验收。
+`@gycrosskit/live-native@1.1.6` 候选配套 Maven `live-core` / `live-kuikly:1.1.5`。完整观看和静音预览统一由 AtomicPlayer 播放，成员事件及同会话 PiP 接线保留。当前已完成本地 HAR 构建，实际直播行为待真机验收。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,7 +11,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@1.1.5
+ohpm install @gycrosskit/live-native@1.1.6
 ```
 
 

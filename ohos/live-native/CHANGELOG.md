@@ -1,4 +1,4 @@
-## 1.1.5（未发布）
+## 1.1.6
 
 - 鸿蒙升级至 AtomicXCore `5.3.6`、IM SDK `9.1.7834` 和 LiteAV Professional `13.6.9323`，最低 API 随 AtomicXCore 提升至 14。
 - 保留频道离房回执等待，回执后按新版 Store 合同清理频道缓存。

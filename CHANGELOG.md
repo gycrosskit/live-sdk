@@ -1,10 +1,10 @@
 # 更新记录
 
-## 1.1.5（未发布）
+## 1.1.5（Maven / iOS）
 
 - Android、iOS、鸿蒙对齐腾讯 AtomicXCore 5.3.6 系列，各渠道的 IM 固定为 `9.1.7834`。
 - Android 显式锁定 IM 和 LiteAV，绕开上游 Maven POM 的版本占位符，并适配新版预览回调。
-- iOS 通过腾讯固定 Podspec 引入 AtomicXCore，系统 PiP 请求迁到 `LiveListStore`。鸿蒙保留真实离房结算并按新版清理 Store，最低 API 14。
+- iOS 通过腾讯固定 Podspec 引入 AtomicXCore，系统 PiP 请求迁到 `LiveListStore`。鸿蒙 `1.1.6` 保留真实离房结算并按新版清理 Store，最低 API 14。
 
 ## 1.1.3（原生渠道统一候选）
 
