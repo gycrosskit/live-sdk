@@ -4,11 +4,11 @@
 .gitattributes[FC4T]: F:固定文本LF检出以稳定跨平台AOCI字节指纹 | R:- | A:- | S:-
 .gitignore[FC4T]: F:隔离构建、原厂调研包与机器专属Codex配置 | R:- | A:- | S:Git忽略不等于AOCI Scope排除，厂商HAR不进入公开产物
 AGENTS.md[SW8S]: F:约束直播评审、会话与账号归属及AOCI认知维护 | R:code:README.md | A:- | S:prepared与ownsRuntime分开，release不可提前放行共享Store；PiP受理不当作实际浮窗
-CHANGELOG.md[SV5T]: F:记录三端直播组件与原生渠道的版本变更 | R:code:README.md | A:- | S:Maven/iOS1.1.5与OHPM1.1.6分别定版，历史发布及归档保持原证据
+CHANGELOG.md[SV5T]: F:记录直播组件各 Maven 和原生渠道版本的变更及配套 | R:code:README.md | A:- | S:快照优化随 Maven 1.1.6 交付，原生配套沿用 native-1.1.5 与 OHPM 1.1.6。历史制品与收据各自保留。
 GycLiveNative.podspec[FV8T]: F:声明iOS15静态直播Pod的默认Core与可选Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:GycLiveNative | S:Core固定AtomicX5.3.6、IM9.1.7834、LiteAV13.6.21648；不带旧RoomEngine。Renderer不带Core，Git用native版本Tag
 LICENSE[SG3M]: F:声明Apache2.0许可、再分发义务与免责条款 | R:- | A:- | S:-
-README.md[SI8M]: F:概览三端直播产品、宿主安装与渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:AtomicX5.3.6系列配套Maven/native1.1.5与OHPM1.1.6；宿主持有UserSig及业务身份，组件维持唯一会话。历史收据不代新验收
-build.gradle.kts[FV6T]: F:统一Maven group、1.1.5默认版本和Apache POM许可 | R:code:settings.gradle.kts | A:- | S:根工程仅聚合，各产品发布各自平台变体
+README.md[SI8M]: F:概览三端直播产品、宿主安装和渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:AtomicX 5.3.6 基线配套 Maven 1.1.6、Git Pod native-1.1.5 和 OHPM 1.1.6。宿主拥有 UserSig 与业务身份，组件维持唯一会话；渠道状态以版本回执为准。
+build.gradle.kts[FV6T]: F:统一 Maven group、默认版本 1.1.6 和 Apache POM 许可 | R:code:settings.gradle.kts | A:- | S:发布通过 VERSION 覆盖默认值。根工程仅聚合，各产品各自发布平台变体。
 consumer-rules.pro[FV6T]: F:精确忽略未使用TUICore Push类型及Parcelize二进制注解缺失 | R:code:live-core/build.gradle.kts | A:- | S:不忽略Gson或整个包，其他R8缺失类仍阻断
 gradle.properties[FV3T]: F:配置Gradle内存与AndroidX及非传递资源常量 | R:- | A:- | S:-
 gradlew[EV4S]: F:解析Unix Java环境及跨系统路径并启动Gradle Wrapper | R:code:gradle/wrapper/gradle-wrapper.properties | A:- | S:-
@@ -22,7 +22,7 @@ settings.gradle.kts[FV7T]: F:注册core/Kuikly/room-core并限定腾讯Kuikly与
 M19验证记录.md[SQ6T]: F:保留早期共享身份、发布元数据修复和rc.2至rc.6渠道验收记录 | R:code:docs/共享腾讯身份.md | A:- | S:JitPack状态ok不等于全部文件可用；旧标签与缺失项保留，不以本地消费代替远程
 RC迁移说明.md[SV6T]: F:说明移除旧CMP与新增OHOS观看的历史RC迁移边界 | R:code:README.md | A:- | S:旧CMP调用不能只换版本升级；新版本与原生渠道按各自冻结收据验收
 共享腾讯身份.md[SI9T]: F:规定Live与客服共享IM的own/borrow身份、SDKAppId与串行清理合同 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAccountOwnership.kt | A:- | S:真实IM和facade共同核身份，异步资料不参与认证；借用不注销；宿主共用executionMutex但各自Tasks，不持锁等待旧任务
-功能与平台差异.md[SI8S]: F:维护三端观看、互动、账号与PiP能力及验收矩阵 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:鸿蒙为AtomicPlayer，Android/iOS为LiveCoreView；5.3.6系列发行号各端独立。accepted、实际状态与设备证据分别核验
+功能与平台差异.md[SI8S]: F:维护三端观看、互动、账号、快照桥接及 PiP 能力和验收矩阵 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:快照共用字段，Android 回调 Map，iOS 与鸿蒙只在原生边界编码。鸿蒙为 AtomicPlayer，Android/iOS 为 LiveCoreView；PiP 请求受理和真实状态分别核验。
 完整源码审查.md[SQ6S]: F:保存历史全生产源码审查、PiP及Android布局/快照修复与渠道证据 | R:code:docs/功能与平台差异.md | A:- | S:当前文件导航由AOCI维护；旧CMP/鸿蒙排除结论有固定日期，历史远程版本不代算新候选
 开发与验证.md[SV8M]: F:定义生产编译、定向回归、原生链接与独立消费入口 | R:code:scripts/build.sh,code:scripts/verify.sh | A:- | S:日常compile不串测试；Android精确排除腾讯POM版本占位符并验证真实三SDK。源码、staging、公开下载及设备分别留证
 接入指南.md[SI8M]: F:定义宿主账号门禁、原生节点、iOS薄桥及释放和PiP接线 | R:code:docs/共享腾讯身份.md,code:GycLiveNative.podspec | A:- | S:Maven/native1.1.5配OHPM1.1.6；Core需三份固定腾讯Podspec并移除旧RoomEngine，Core/Renderer同Tag。Main停止与await不同，真实离房后放行，PiP另验
@@ -125,29 +125,29 @@ build.gradle.kts[FV7T]: F:发布三端 Kuikly raw/Compose 入口及 core 公开�
 GycLiveView.swift[II8T]: F:为默认LiveKuikly导出模块提供原生注册类和Renderer薄adapter | R:code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift,code:live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosKuiklyLiveController.kt | A:GycLiveView,likeReporter | S:reporter在configure前注入；其他Shared模块须应用映射本身类型，不能跨Framework强转
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/===
-GycLiveView.kt[II9M]: F:将Android Renderer房间属性、生命周期和命令接到同一core观看/预览 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveNativeSession.kt | A:GycLiveView,setProp,call,onDestroy | S:scope先于同步STARTED回调；完整子树attach后才启动最新room；CSS属性委托SDK；detach可重挂，显式release须新room，destroy终态
+GycLiveView.kt[II9M]: F:将 Android Renderer 的房间属性、生命周期、命令和结构化快照接入同一观看会话 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveNativeSession.kt | A:GycLiveView,setProp,call,onDestroy | S:scope 先于同步 STARTED 回调，完整子树挂载才启动最新房间。快照 Map 交 Framework 递归转换；detach 可重挂，显式 release 须新房间，destroy 终态。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/androidUnitTest/kotlin/io/github/gycrosskit/livesdk/===
 KuiklyLiveLayoutTest.kt[TU7T]: F:以真实Render FRAME验证零尺寸视频节点布局与CSS透传 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLiveLayoutTest | S:Rect右下值代表宽高，不能用宿主MATCH_PARENT掩盖初始0x0；Robolectric不验媒体画面
-KuiklyLiveLifecycleTest.kt[TW9M]: F:验证真实Android节点attach门禁、同步生命周期、快照与重挂释放 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLiveLifecycleTest,ShadowLiveAudienceSession,ShadowLivePreviewSession | S:仅厂商会话shadow；真实View/Lifecycle/StateFlow保留，已STARTED首快照不能缺失，旧流和待启动任务detach后失效
+KuiklyLiveLifecycleTest.kt[TW9M]: F:验证真实 Android 节点 attach 门禁、同步生命周期、快照与重挂释放 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLiveLifecycleTest,ShadowLiveAudienceSession,ShadowLivePreviewSession | S:仅厂商会话使用 shadow，真实 View/Lifecycle/StateFlow 保留；验证已 STARTED 首快照的真实 Map、字段类型及 detach 后旧流失效。
 KuiklyLivePictureInPictureTest.kt[TH7T]: F:验证未挂载/释放或非法布尔PiP请求均完成拒绝回执 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLivePictureInPictureTest | S:不运行实际系统浮窗，不能把测试accepted=false当设备PiP验收
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/===
 KuiklyLiveEventDecoding.kt[IM8T]: F:将snapshot信封解为中立模型并分派稳定播放事件 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceContracts.kt | A:toLiveAudienceSnapshot,dispatchLivePlaybackEvent | S:非对象容器/数组项跳过；成员kind和原始数据保留，未知事件false，playbackError不冒充关播，用户回调异常向上传递
 KuiklyLiveNativeEvents.kt[IM8T]: F:统一原生观看事件JSON与原子room配置的严格解析 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:kuiklyLiveCallbacks,liveEventJson,KuiklyLiveRoom.parse | S:liveId须非空字符串，preview/active只接受真实Boolean，active默认true
-KuiklyLiveView.kt[EI9S]: F:提供公共视频DSL、互动命令和快照JSON及OHOS原生事件接线 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyNativeLiveController.kt | A:KuiklyLiveView,KuiklyLiveAttr,KuiklyLiveEvent,LiveVideo | S:createEvent只构造，pagerId注入挂载后才注册native事件；移除先撤资格后release；OHOS reporter挂载前注入，Android/iOS由工厂提供
-KuiklyNativeLiveController.kt[II9M]: F:在Main复用公共观看/预览并经Renderer传输OHOS SDK命令事件 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt | A:KuiklyNativeLiveController,event,release | S:SDK事件校generation；旧join/leave仍结算公共token，页面销毁不丢回执；internal scheduler升级要核对线程/取消，不另建业务状态机
+KuiklyLiveView.kt[EI9S]: F:提供公共视频 DSL 与互动命令，构造三端共用的结构化快照事件 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyNativeLiveController.kt | A:KuiklyLiveView,KuiklyLiveAttr,KuiklyLiveEvent,LiveVideo,toKuiklySnapshotEventMap,toKuiklySnapshotEventJson | S:createEvent 只构造，pagerId 注入并挂载后注册原生事件，移除先撤资格再 release。输出 Map 与 JSON 使用同一字段和缺省值，平台决定最终编码边界。
+KuiklyNativeLiveController.kt[II9M]: F:在 Main 复用公共观看和预览，经 Renderer 向 OHOS 发送原生 SDK 命令与快照 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt | A:KuiklyNativeLiveController,event,release | S:SDK 事件核验 generation，旧进离房仍结算公共 token；页面销毁不丢回执。快照作为对象放入 publish 外层，同一原生命令只编码一次。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/kuikly/===
 LiveVideo.kt[EU8T]: F:以KuiklyCompose管理同一raw节点、动态room、最新事件与句柄生命周期 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:LiveVideo | S:保留六参数入口；相等room不重发避免重开explicitRelease，先撤事件再release；reporter随节点冻结，extras不能覆盖保留字段
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/commonTest/kotlin/io/github/gycrosskit/livesdk/===
-KuiklyLiveEventDecodingTest.kt[TM8S]: F:验证全部快照往返、错误容器、事件分派与播放错误隔离 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveEventDecoding.kt | A:KuiklyLiveEventDecodingTest | S:未知成员kind回TEXT保原文，callback异常不吞不重试，不把技术错误转房间终态
+KuiklyLiveEventDecodingTest.kt[TM8S]: F:验证快照 Map 与 JSON 字段和往返、错误容器、事件分派及播放错误隔离 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveEventDecoding.kt | A:KuiklyLiveEventDecodingTest | S:未知成员 kind 回退 TEXT 保留原文；callback 异常不重试，不把技术错误变成房间终态。
 KuiklyLiveEventInitializationTest.kt[TW8T]: F:验证真实Kuikly事件工厂等待pager注入且初始化不注册事件 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:KuiklyLiveEventInitializationTest | S:防createEvent提前访问Pager导致进房崩溃，不是设备播放测试
-KuiklyLiveProtocolTest.kt[TM6T]: F:锁定原子room解析和快照消息/主播JSON基本合同 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt | A:KuiklyLiveProtocolTest | S:-
+KuiklyLiveProtocolTest.kt[TM6T]: F:锁定原子 room 解析和快照消息、主播字段及默认值的共享合同 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt | A:KuiklyLiveProtocolTest | S:公共快照结构要继续满足旧客户端 JSON 解码。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/===
-IosKuiklyLiveController.kt[II9S]: F:将Swift节点room/可见性与命令映射到现有iOS原生会话和快照 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveNativeSession.kt | A:IosKuiklyLiveController,configure,command,release | S:页面release只停当前房，hide/show不自动重启，重新room可恢复；节点release终态；严格PiP布尔，迟弹幕按generation拒成功
+IosKuiklyLiveController.kt[II9S]: F:将 Swift 节点房间、可见性和命令映射到 iOS 会话，在 Swift 回调边界编码快照 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveNativeSession.kt | A:IosKuiklyLiveController,configure,command,release | S:页面 release 只停当前房，hide/show 不自动重启，重新配置房间才可恢复。节点 release 为终态；迟到弹幕按 generation 拒成功。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/iosTest/kotlin/io/github/gycrosskit/livesdk/===
 IosKuiklyLiveLifecycleTest.kt[TW7T]: F:验证iOS页面释放需新room恢复而节点销毁永久拒绝 | R:code:live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosKuiklyLiveController.kt | A:IosKuiklyLiveLifecycleTest | S:以缺原生bridge观察尝试，不调用SDK或证明音画
@@ -211,7 +211,7 @@ verify-ios-native.sh[TV8T]: F:将薄Swift节点与实际KMP和Renderer Framework
 verify-live-native-ios.sh[TV8T]: F:生成纯UIKit消费者并用真实Core Pod编译和链接全部原生公开API | R:code:verification/native-ios/Main.swift,code:verification/native-ios/Podfile | A:- | S:同时检查入口与debug.dylib无KMP/Kuikly依赖，path或远程来源由Podfile合同决定，链接不执行SDK业务
 verify-live-renderer-ios.sh[TV8T]: F:构造Renderer-only消费者运行真实Simulator XCTest并编译device Framework | R:code:verification/renderer-ios/RendererTests.swift,code:verification/renderer-ios/test_contract.py | A:- | S:核锁拒Core/腾讯依赖；优先消费CI指定Simulator，不自行管理调度，厂商会话是controller替身
 verify-release.sh[OV8T]: F:从不可变Tag核对冻结来源和归档及精确公开JitPack出版物 | R:code:scripts/jitpack-install-prebuilt.sh,code:scripts/check-public-maven.py,code:scripts/maven-publications.py | A:- | S:预期清单来自当前版本合同并先验归档，不从公网自报推断；不安装MavenLocal替代远程解析，失败保诊断
-verify.sh[TV7T]: F:编排KMP行为、三端编译、staging消费、R8和房间独立消费者 | R:code:verification/consumer/build.gradle.kts,code:verification/room-consumer/build.gradle.kts | A:- | S:默认1.1.5并启用腾讯精确依赖验证；房间无SDK边界须独立验，广范围入口不作为普通修改默认命令
+verify.sh[TV7T]: F:编排 KMP 行为、三端编译、staging 消费、R8 和房间独立消费者 | R:code:verification/consumer/build.gradle.kts,code:verification/room-consumer/build.gradle.kts | A:- | S:默认 Maven 1.1.6，启用腾讯精确依赖验证。房间无 SDK 边界另验，完整入口不作为普通修改的默认命令。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/tests/===
 test_jitpack_install.py[TV8S]: F:执行生产安装校验段验证来源、尺寸摘要和安全解包拒绝路径 | R:code:scripts/jitpack-install-prebuilt.sh | A:JitPackInstallTest | S:不联网不跑SDK；包含现存目标软链、无效UTF8和重复JSON，失败不安装
@@ -220,7 +220,7 @@ test_jitpack_install.py[TV8S]: F:执行生产安装校验段验证来源、尺�
 test_cache_contract.py[TQ5T]: F:锁定CI仅缓存源码编译且测试禁缓存和uptodate的声明 | R:code:scripts/ci-repositories.gradle | A:- | S:文本断言不证明行为用例实际执行
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/consumer/===
-build.gradle.kts[TV8S]: F:构建Live消费者并核单SDK、产品身份、Compose UI隔离与真实AAR合同 | R:code:verification/consumer/settings.gradle.kts | A:verifyNoCmpUi,verifySingleSdk | S:先拒未解析依赖；源码核ProjectComponent，产物核两产品精确版本。verifyTencentUpgrade要求三项真实版本唯一且无旧rtc_room_engine；Gson传递与Release R8另验
+build.gradle.kts[TV8S]: F:构建默认 1.1.6 的 Live 消费者并检查单 SDK、产品身份、Compose UI 隔离与真实 AAR | R:code:verification/consumer/settings.gradle.kts | A:verifyNoCmpUi,verifySingleSdk | S:先拒未解析依赖；源码核 ProjectComponent，制品核两产品精确版本。verifyTencentUpgrade 要求三项厂商版本唯一且无旧 rtc_room_engine；Gson 传递与 Release R8 分别验。
 gradle.properties[FV3T]: F:配置独立消费者AndroidX、Native禁用目标处理与内存预算 | R:code:verification/consumer/build.gradle.kts | A:- | S:-
 settings.gradle.kts[TV7T]: F:按显式模式选择源码替换、本地staging或独占JitPack消费源 | R:code:verification/consumer/build.gradle.kts | A:- | S:verifyLocalSource与remoteOnly互斥，不以includeBuild或本地解析宣称公开消费
 

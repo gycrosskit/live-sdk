@@ -4,6 +4,7 @@ import com.tencent.kuikly.core.base.Attr
 import com.tencent.kuikly.core.base.DeclarativeBaseView
 import com.tencent.kuikly.core.base.ViewContainer
 import com.tencent.kuikly.core.base.event.Event
+import com.tencent.kuikly.core.nvi.serialization.json.JSONArray
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 
 /** 视频层；账号、业务接口、房间页面和生命周期策略由宿主提供。 */
@@ -122,32 +123,53 @@ class KuiklyLiveEvent : Event() {
  */
 fun ViewContainer<*, *>.LiveVideo(init: KuiklyLiveView.() -> Unit) = addChild(KuiklyLiveView(), init)
 
-/** Native 两端共用事件编码，不引入第二份观看状态。 */
-internal fun LiveAudienceContentSnapshot.toKuiklyJson(): String = JSONObject().apply {
-    put("introduction", introduction)
-    put("interactionReady", interactionReady)
-    put("loading", loading)
-    put("pictureInPicture", pictureInPicture)
-    put("likeEffectSequence", likeEffectSequence)
-    put("audienceCount", audienceCount)
-    put("host", JSONObject().apply {
-        put("roomId", host.roomId); put("roomName", host.roomName)
-        put("followVisible", host.followVisible); put("followed", host.followed)
-        put("followRequestRunning", host.followRequestRunning); put("fansCount", host.fansCount)
-        host.owner?.let { put("owner", it.toKuiklyJson()) }
-    })
-    put("audience", com.tencent.kuikly.core.nvi.serialization.json.JSONArray().apply {
-        audience.forEach { put(it.toKuiklyJson()) }
-    })
-    put("messages", com.tencent.kuikly.core.nvi.serialization.json.JSONArray().apply {
-        messages.forEach { item -> put(JSONObject().apply {
-            put("sequence", item.sequence); put("timestampSeconds", item.timestampSeconds)
-            put("senderId", item.senderId); put("senderName", item.senderName)
-            put("senderAvatarUrl", item.senderAvatarUrl); put("content", item.content)
-            put("businessId", item.businessId); put("data", item.data); put("kind", item.kind.name)
-        }) }
-    })
-}.toString()
+internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventMap(): Map<String, Any> =
+    encodeKuiklySnapshotEvent(objectOf = { it }, arrayOf = { it })
 
-private fun LiveAudienceUserSnapshot.toKuiklyJson() = JSONObject()
-    .put("id", id).put("name", name).put("avatarUrl", avatarUrl)
+internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventJson(): JSONObject = encodeKuiklySnapshotEvent(
+    objectOf = { fields -> JSONObject().apply { fields.forEach { (key, value) -> put(key, value) } } },
+    arrayOf = { items -> JSONArray().apply { items.forEach { put(it) } } },
+)
+
+/** 三端共用字段映射；只在需要 JSON 的原生边界创建 JSON 容器。 */
+private inline fun <T : Any> LiveAudienceContentSnapshot.encodeKuiklySnapshotEvent(
+    objectOf: (Map<String, Any>) -> T,
+    arrayOf: (List<T>) -> Any,
+): T {
+    val hostFields = buildMap {
+        put("roomId", host.roomId)
+        put("roomName", host.roomName)
+        put("followVisible", host.followVisible)
+        put("followed", host.followed)
+        put("followRequestRunning", host.followRequestRunning)
+        put("fansCount", host.fansCount)
+        host.owner?.let { put("owner", objectOf(it.toKuiklyUserFields())) }
+    }
+    val snapshot = objectOf(mapOf(
+        "introduction" to introduction,
+        "interactionReady" to interactionReady,
+        "loading" to loading,
+        "pictureInPicture" to pictureInPicture,
+        "likeEffectSequence" to likeEffectSequence,
+        "audienceCount" to audienceCount,
+        "host" to objectOf(hostFields),
+        "audience" to arrayOf(audience.map { objectOf(it.toKuiklyUserFields()) }),
+        "messages" to arrayOf(messages.map { item ->
+            objectOf(mapOf(
+                "sequence" to item.sequence,
+                "timestampSeconds" to item.timestampSeconds,
+                "senderId" to item.senderId,
+                "senderName" to item.senderName,
+                "senderAvatarUrl" to item.senderAvatarUrl,
+                "content" to item.content,
+                "businessId" to item.businessId,
+                "data" to item.data,
+                "kind" to item.kind.name,
+            ))
+        }),
+    ))
+    return objectOf(mapOf("type" to "snapshot", "snapshot" to snapshot))
+}
+
+private fun LiveAudienceUserSnapshot.toKuiklyUserFields(): Map<String, Any> =
+    mapOf("id" to id, "name" to name, "avatarUrl" to avatarUrl)

@@ -162,7 +162,7 @@ internal class KuiklyNativeLiveController(
             }, kuiklyLiveCallbacks { if (token == generation) publish(JSONObject(it)) }, likeReporter)
             audience = session
             snapshots = scope.launch { session.snapshots.collect {
-                if (token == generation) publish(JSONObject().put("type", "snapshot").put("snapshot", JSONObject(it.toKuiklyJson())))
+                if (token == generation) publish(it.toKuiklySnapshotEventJson())
             } }
         }
     }

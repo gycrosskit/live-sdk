@@ -3,6 +3,7 @@ package io.github.gycrosskit.livesdk
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 
@@ -17,8 +18,9 @@ class KuiklyLiveProtocolTest {
             messages = listOf(LiveAudienceMessageSnapshot(7L, 3.5, "u", "name", "avatar", "a\"b", "biz", "payload", LiveAudienceMessageKind.MEMBER_LEFT)),
             host = LiveAudienceContentSnapshot.Empty.host.copy(roomId = "room", followed = true),
         )
-        val json = JSONObject(snapshot.toKuiklyJson())
+        val json = JSONObject(snapshot.toKuiklySnapshotEventJson().toString()).optJSONObject("snapshot")!!
         assertTrue(json.optJSONObject("host")!!.optBoolean("followed"))
+        assertFalse(json.optJSONObject("host")!!.has("owner"))
         assertEquals("a\"b", json.optJSONArray("messages")!!.optJSONObject(0)!!.optString("content"))
         assertEquals("MEMBER_LEFT", json.optJSONArray("messages")!!.optJSONObject(0)!!.optString("kind"))
     }
