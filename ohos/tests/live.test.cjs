@@ -53,7 +53,12 @@ function fixture() {
     BarrageStore: { create: () => barrage }, BarrageType: { TEXT: 0 }, LikeStore: { create: () => likes }, LikeListener: class {},
     LiveAudienceStore: { create: () => audience }, LiveAudienceListener: class {}, LiveListStore: { shared: () => live }, LiveListListener: class {},
     LoginStore: { shared: () => login }, LoginStatus: { LOGINED: 1 }, PlayerListener: class {}, PlayerPlaybackStatus: { PLAYING: 2 }, UserProfile: class {},
-    V2TIMManager: { getFriendshipManager: () => friendship, getInstance: () => ({ getLoginUser: () => identity.user, getLoginStatus: () => identity.status }) } };
+    V2TIMManager: { getFriendshipManager: () => friendship, getInstance: () => ({ getLoginUser: () => identity.user, getLoginStatus: () => identity.status }) },
+    EngineBridge: { async call(method, data, id) {
+      assert.equal(method, 'AtomicPlayer.leaveChannel'); assert.equal(data, '{}');
+      calls.push(['leave', id]); if (live.leave) await live.leave.promise;
+    } },
+  };
   const pip = { supported: true, controllers: [], createWait: null, startWait: null,
     PiPState: { ABOUT_TO_START: 1, STARTED: 2, ABOUT_TO_STOP: 3, STOPPED: 4, ABOUT_TO_RESTORE: 5, ERROR: 6 },
     PiPTemplateType: { VIDEO_LIVE: 3 },
@@ -80,8 +85,7 @@ function fixture() {
     vm.runInNewContext(result.outputText, { module, exports: module.exports, require(name) {
       if (name === '@tencentcloud/atomicxcore') return sdk;
       if (name === '@tencentcloud/liteavsdk_professional') throw new Error('manual TRTC must not be loaded');
-      if (name.endsWith('/engine/EngineBridge')) return { EngineBridge: { async call(method, data, id) { assert.equal(method, 'AtomicPlayer.leaveChannel'); assert.equal(data, '{}'); calls.push(['leave', id]); if (live.leave) await live.leave.promise; } } };
-      if (name.endsWith('/impl/common/StoreFactory')) return { StoreFactory: { shared: { didLeaveRoom(id) { calls.push(['didLeave', id]); } } } };
+      if (name.endsWith('/impl/common/StoreFactory')) return { StoreFactory: { shared: { removeStores(id) { calls.push(['removeStores', id]); } } } };
       if (name === '@kit.AbilityKit') return {};
       if (name === '@kuikly-open/render') return { KuiklyRenderBaseView: BaseView };
       if (name === '@ohos.PiPWindow') return { default: pip };
@@ -383,7 +387,7 @@ test('full watch uses one AtomicPlayer channel with sound and the same view, wit
   const oldListener = session.player.listener;
   await f.client.leave(session); const count = events.length; oldListener.liveEnded(0);
   assert.equal(events.length, count);
-  assert.deepEqual(f.calls.filter(c => c[0] === 'didLeave'), [['didLeave', 'A']]);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores'), [['removeStores', 'A']]);
 });
 
 test('AtomicPlayer leave waits for the real SDK result before releasing room stores and next room', async () => {
@@ -392,9 +396,10 @@ test('AtomicPlayer leave waits for the real SDK result before releasing room sto
   f.live.leave = deferred(); const leaving = f.client.leave(a);
   const b = new f.Session('B', 2, false, () => {}); const entering = f.client.enter(b);
   await tick(); assert.equal(f.calls.filter(c => c[0] === 'join').length, 1);
-  assert.equal(f.calls.some(c => c[0] === 'didLeave'), false);
+  assert.equal(f.calls.some(c => c[0] === 'removeStores'), false);
   f.live.leave.resolve(); await leaving; await entering;
-  assert.ok(f.calls.findIndex(c => c[0] === 'didLeave') < f.calls.findIndex(c => c[0] === 'join' && c[1] === 'B'));
+  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores'), [['removeStores', 'A']]);
+  assert.ok(f.calls.findIndex(c => c[0] === 'removeStores') < f.calls.findIndex(c => c[0] === 'join' && c[1] === 'B'));
   await f.client.leave(b);
 });
 
@@ -831,7 +836,7 @@ test('metadata failure preserves the error and still settles the acquired channe
   await f.client.leave(session); assert.equal(f.client.isReady(), true);
   f.live.infoError = null;
   const next = new f.Session('B', 2, false, () => {}); await f.client.enter(next); await f.client.leave(next);
-  assert.deepEqual(f.calls.filter(c => c[0] === 'didLeave').map(c => c[1]), ['A', 'B']);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores').map(c => c[1]), ['A', 'B']);
 });
 
 

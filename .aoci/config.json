@@ -63,6 +63,50 @@
         "created_by": "codex",
         "order": 0,
         "enabled": true
+      },
+      {
+        "rule_id": "downloaded-ohpm-content",
+        "action": "exclude",
+        "pattern": "ohos/oh_modules",
+        "pattern_kind": "directory",
+        "reason": "由 ohpm install 解包的上游第三方依赖，其仓库源码与依赖声明仍由工程配置维护",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "generated-consumer-gradle-cache",
+        "action": "exclude",
+        "pattern": "verification/consumer/.gradle",
+        "pattern_kind": "directory",
+        "reason": "独立 Gradle 消费验证缓存，其仓库源码与依赖声明仍由工程配置维护",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "generated-hvigor-state",
+        "action": "exclude",
+        "pattern": "ohos/.hvigor",
+        "pattern_kind": "directory",
+        "reason": "Hvigor 版本化构建记录和临时依赖图，其仓库源码与依赖声明仍由工程配置维护",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "generated-root-gradle-cache",
+        "action": "exclude",
+        "pattern": ".gradle",
+        "pattern_kind": "directory",
+        "reason": "Gradle 根工程状态和编译缓存，其仓库源码与依赖声明仍由工程配置维护",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
       }
     ]
   },

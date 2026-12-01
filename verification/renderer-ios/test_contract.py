@@ -76,8 +76,9 @@ def verify_core_lock(text):
     pods = text.split("PODS:\n", 1)[1].split("\n\n", 1)[0]
     assert "GycLiveNative/Core (" in pods, "Default consumer lost Core"
     assert "GycLiveNative/Renderer" not in pods and "OpenKuiklyIOSRender" not in pods
-    for sdk in ("AtomicXCore (4.3.9)", "RTCRoomEngine/Professional (4.3.9)",
-                "TXIMSDK_Plus_iOS_XCFramework (9.1.7818)"):
+    assert "RTCRoomEngine" not in pods, "Old RoomEngine must not coexist with AtomicXCore 5.3"
+    for sdk in ("AtomicXCore (5.3.6)", "TXIMSDK_Plus_iOS_XCFramework (9.1.7834)",
+                "TXLiteAVSDK_Professional (13.6.21648)"):
         assert sdk in pods, sdk
 
 
@@ -93,10 +94,10 @@ class RendererContractTest(unittest.TestCase):
                 verify_lock(invalid)
 
     def test_default_core_lock_keeps_sdk_without_renderer(self):
-        valid = "PODS:\n  - GycLiveNative/Core (0.2.1-rc.13)\n  - AtomicXCore (4.3.9)\n  - RTCRoomEngine/Professional (4.3.9)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7818)\n"
+        valid = "PODS:\n  - GycLiveNative/Core (1.1.5)\n  - AtomicXCore (5.3.6)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7834)\n  - TXLiteAVSDK_Professional (13.6.21648)\n"
         verify_core_lock(valid)
         for invalid in (valid.replace("/Core", "/Renderer"), valid + "  - OpenKuiklyIOSRender (2.29.1)\n",
-                        valid.replace("9.1.7818", "9.1.0")):
+                        valid.replace("9.1.7834", "9.1.0"), valid + "  - RTCRoomEngine/Professional (4.3.9)\n"):
             with self.assertRaises(AssertionError):
                 verify_core_lock(invalid)
 
@@ -187,8 +188,8 @@ raise 'Invalid deployment normalization' unless configs.map { |c| c.build_settin
         renderer = spec.split("s.subspec 'Renderer' do |renderer|", 1)[1].split("\n  end", 1)[0]
         self.assertIn("ios/Sources/GycLiveNative/*.swift", core)
         self.assertEqual(re.findall(r"core.dependency '([^']+)', '([^']+)'", core), [
-            ("AtomicXCore", "4.3.9"), ("RTCRoomEngine/Professional", "4.3.9"),
-            ("TXIMSDK_Plus_iOS_XCFramework", "9.1.7818")])
+            ("AtomicXCore", "5.3.6"), ("TXIMSDK_Plus_iOS_XCFramework", "9.1.7834"),
+            ("TXLiteAVSDK_Professional", "13.6.21648")])
         self.assertEqual(re.findall(r"(?:s|renderer).dependency '([^']+)'", spec), ["OpenKuiklyIOSRender"])
         self.assertIn("renderer.dependency 'OpenKuiklyIOSRender', '>= 2.29.1', '< 3.0'", renderer)
         self.assertIn("ios/Sources/GycLiveRenderer/*.swift", renderer)
