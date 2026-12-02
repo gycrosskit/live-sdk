@@ -13,15 +13,12 @@ import io.trtc.tuikit.atomicxcore.api.barrage.Barrage
 import io.trtc.tuikit.atomicxcore.api.barrage.BarrageStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceStore
-import io.trtc.tuikit.atomicxcore.api.live.LiveEndedReason
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfo
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfoCompletionHandler
-import io.trtc.tuikit.atomicxcore.api.live.LiveKickedOutReason
-import io.trtc.tuikit.atomicxcore.api.live.LiveListListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveListStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveUserInfo
-import io.trtc.tuikit.atomicxcore.api.view.CoreViewType
-import io.trtc.tuikit.atomicxcore.api.view.LiveCoreView
+import io.trtc.tuikit.atomicxcore.api.view.AtomicLiveView
+import io.trtc.tuikit.atomicxcore.api.view.AtomicLiveViewType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +30,7 @@ import kotlinx.coroutines.launch
 /**
  * AtomicX 观看端会话与原生播放器入口。
  *
- * 本类只管理腾讯会话、Store 和 SDK `LiveCoreView` 生命周期；直播间操作层 UI 由宿主绘制。
+ * 本类只管理腾讯会话、Store 和 SDK 播放生命周期；直播间操作层 UI 由宿主绘制。
  * 类本身不继承 Android View，原生视频容器由宿主挂载。
  *
  * @param context 当前页面 Context，在实例存活期间持有。
@@ -55,9 +52,8 @@ class AtomicAudienceView(
         liveId = liveId,
         initialIntroduction = context.getString(R.string.atomic_audience_no_introduction),
     )
-    private val liveCoreView = LiveCoreView(context, null, 0, CoreViewType.PLAY_VIEW).apply {
-        setLiveID(liveId)
-    }
+    private val player get() = AndroidAtomicPlayback.player
+    private val liveView = AtomicLiveView(context, viewType = AtomicLiveViewType.PLAY_VIEW)
     private val roomInfoController = LiveHostFollowController(
         gateway = AndroidLiveHostFollowGateway,
         scope = scope,
@@ -76,26 +72,20 @@ class AtomicAudienceView(
     private var barrageStore: BarrageStore? = null
     private var audienceStore: LiveAudienceStore? = null
     private var interactionStoresReleased = false
+    private var joinRequested = false
+    private var stopObservingPlayer: (() -> Unit)? = null
 
-    private val liveListListener = object : LiveListListener() {
-        override fun onLiveEnded(liveID: String, reason: LiveEndedReason, message: String) {
-            post {
-                if (!interactionStoresReleased && liveID == liveId) {
-                    releaseInteractionStores()
-                    session.liveEnded(message)
-                }
-            }
-        }
-
-        override fun onKickedOutOfLive(
-            liveID: String,
-            reason: LiveKickedOutReason,
-            message: String,
-        ) {
-            post {
-                if (!interactionStoresReleased && liveID == liveId) {
+    private fun observePlayerEvents() {
+        stopObservingPlayer = AndroidAtomicPlayback.observe(liveId) { event ->
+            if (interactionStoresReleased) return@observe
+            when (event.optString("type")) {
+                "onPlayerError" -> AtomicAudienceRuntimeRegistry.warning(
+                    "AtomicX 直播播放错误，liveId=$liveId, code=${event.optInt("code", -1)}",
+                )
+                "onLiveEnded" -> session.liveEnded(event.optString("message"))
+                "onKickedOut" -> {
                     AtomicAudienceRuntimeRegistry.warning(
-                        "AtomicX 当前观众被移出直播间，liveId=$liveId, reason=$reason, message=$message",
+                        "AtomicX 当前观众被移出直播间，liveId=$liveId, reason=${event.optInt("reason", -1)}",
                     )
                     releaseRoomResources()
                     session.release()
@@ -177,7 +167,7 @@ class AtomicAudienceView(
         get() = snapshotStore.snapshot()
 
     /** 当前实例 SDK 视频 View，只用于 Main 上挂载，不承载业务 UI。 */
-    val nativeView: android.view.View get() = liveCoreView
+    val nativeView: android.view.View get() = liveView
 
     override fun like() = likeController.like()
 
@@ -210,7 +200,7 @@ class AtomicAudienceView(
     }
 
     /**
-     * 幂等释放当前观看实例。已进房时必须等待腾讯离房回调或超时兜底后才释放进程级会话令牌。
+     * 幂等释放当前观看实例。公共队列保留令牌直到本实例处理完停播和离房调用。
      */
     override fun release() {
         AtomicAudienceRuntimeRegistry.info("释放 AtomicX 观看会话，liveId=$liveId")
@@ -219,16 +209,19 @@ class AtomicAudienceView(
     }
 
     private fun joinLive() {
-        liveListStore.addLiveListListener(liveListListener)
-        liveListStore.joinLive(
+        player.setView(liveView)
+        observePlayerEvents()
+        joinRequested = true
+        player.joinChannel(
             liveId,
-            object : LiveInfoCompletionHandler {
-                override fun onSuccess(liveInfo: LiveInfo) {
+            object : CompletionHandler {
+                override fun onSuccess() {
                     post {
                         // 状态机先接纳回执；退出/超时后的成功只清理 SDK，不能先复活旧房间快照。
                         session.joined {
-                            updateLiveInfo(liveInfo)
+                            startPlayback()
                             bindInteractionStores()
+                            fetchLiveInfo()
                         }
                     }
                 }
@@ -238,6 +231,44 @@ class AtomicAudienceView(
                 }
             },
         )
+    }
+
+    private fun startPlayback() {
+        try {
+            player.setVolume(100)
+            player.startPlay("livekit://liveid=$liveId")
+        } catch (error: RuntimeException) {
+            AtomicAudienceRuntimeRegistry.warning("AtomicX 开始拉流异常，liveId=$liveId", error)
+        }
+    }
+
+    private fun fetchLiveInfo() {
+        try {
+            liveListStore.fetchLiveInfo(
+                liveId,
+                object : LiveInfoCompletionHandler {
+                    override fun onSuccess(liveInfo: LiveInfo) {
+                        post {
+                            if (!interactionStoresReleased && session.isJoined && liveInfo.liveID == liveId) {
+                                updateLiveInfo(liveInfo)
+                            }
+                        }
+                    }
+
+                    override fun onFailure(code: Int, desc: String) {
+                        post {
+                            if (!interactionStoresReleased && session.isJoined) {
+                                AtomicAudienceRuntimeRegistry.warning(
+                                    "AtomicX 获取直播间资料失败，liveId=$liveId, code=$code, message=$desc",
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        } catch (error: RuntimeException) {
+            AtomicAudienceRuntimeRegistry.warning("AtomicX 获取直播间资料异常，liveId=$liveId", error)
+        }
     }
 
     private fun bindInteractionStores() {
@@ -359,21 +390,26 @@ class AtomicAudienceView(
         }
     }
 
-    /** Android 只适配 AtomicX CompletionHandler；离房超时和队列放行由 common 状态机负责。 */
+    /** leaveChannel 是无回调调用；这里结束的是本地离房流程。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
-        liveListStore.leaveLive(
-            object : CompletionHandler {
-                override fun onSuccess() = post { onFinished(true, 0, "") }
-
-                override fun onFailure(code: Int, desc: String) =
-                    post { onFinished(false, code, desc) }
-            },
-        )
+        if (joinRequested) {
+            joinRequested = false
+            try {
+                player.stopPlay()
+            } finally {
+                try {
+                    player.leaveChannel()
+                } finally {
+                    AndroidAtomicPlayback.releaseView(context)
+                }
+            }
+        }
+        onFinished(true, 0, "")
     }
 
     /**
      * 弹幕、观众和点赞 Store 只服务已加入的当前房间。关播时先停掉这些流与监听，即使宿主退出动画尚未完成，
-     * 迟到回调也不会继续修改页面状态；真正的共享 LiveListStore 仍由离房流程单独释放。
+     * 迟到回调也不会继续修改页面状态；播放器频道由离房流程单独退出。
      */
     private fun releaseInteractionStores() {
         if (interactionStoresReleased) return
@@ -387,12 +423,13 @@ class AtomicAudienceView(
     }
 
     /**
-     * 终态和宿主退出共用同一清理入口。完整观看令牌仍由 [AtomicAudienceSession] 在真实离房回调后释放，
-     * 这里只尽早切断当前房间监听，防止错误页或退出动画期间的迟到事件继续修改页面快照。
+     * 终态和宿主退出共用同一清理入口，尽早停掉旧播放器及互动监听，阻止迟到事件修改页面快照。
      */
     private fun releaseRoomResources() {
-        liveListStore.removeLiveListListener(liveListListener)
+        if (interactionStoresReleased) return
         releaseInteractionStores()
+        stopObservingPlayer?.invoke()
+        stopObservingPlayer = null
         roomInfoController.release()
     }
 

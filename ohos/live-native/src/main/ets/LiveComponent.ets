@@ -1,6 +1,6 @@
 import { KuiklyRenderBaseView } from '@kuikly-open/render';
 import { AtomicLiveViewImpl } from '@tencentcloud/atomicxcore';
-import { GycLiveView } from './GycLiveView';
+import { GycLiveView, LivePictureInPictureSurface } from './GycLiveView';
 import { NativeLiveSession } from './GycLiveClient';
 
 @Builder
@@ -19,8 +19,15 @@ struct GycLiveHost {
       ForEach(this.renderView.session ? [this.renderView.session] : [], (session: NativeLiveSession) => {
         AtomicLiveViewImpl(this.renderView.playerViewParameters(session))
           .width('100%').height('100%')
-          .aspectRatio(this.renderView.pictureInPictureAspect)
       }, (session: NativeLiveSession) => `${session.generation}`)
+      ForEach(this.renderView.pictureInPictureSurface ? [this.renderView.pictureInPictureSurface] : [],
+        (surface: LivePictureInPictureSurface) => {
+          XComponent({ id: `live-pip-${surface.request}`, type: XComponentType.SURFACE, controller: surface.controller })
+            .width('100%').height('100%').aspectRatio(surface.aspect)
+            .hitTestBehavior(HitTestMode.None)
+            .onLoad(() => this.renderView.pictureInPictureSurfaceLoaded(surface))
+            .onDestroy(() => this.renderView.pictureInPictureSurfaceDestroyed(surface))
+        }, (surface: LivePictureInPictureSurface) => `${surface.request}`)
     }.width('100%').height('100%')
     .onVisibleAreaChange([0, 1], (visible: boolean) => this.renderView.setVisible(visible))
   }

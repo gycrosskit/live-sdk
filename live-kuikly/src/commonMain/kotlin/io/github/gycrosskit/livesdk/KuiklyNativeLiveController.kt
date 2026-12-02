@@ -206,7 +206,7 @@ internal class KuiklyNativeLiveController(
                 callback?.let { done -> CoroutineScope(Dispatchers.Main.immediate).launch { done(JSONObject().put("success", false).put("message", "Page released")) } }
             } else try {
                 call(method, params, callback?.let { done -> { result ->
-                    // 离房回执在页面销毁后仍须结算公共会话令牌。
+                    // 本地离房命令的返回在页面销毁后仍须结算公共会话令牌。
                     CoroutineScope(Dispatchers.Main.immediate).launch { done(result) }
                     Unit
                 } })

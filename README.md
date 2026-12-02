@@ -8,7 +8,7 @@ Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费�
 
 OHOS 单 Ability 接入：`GycLiveView.setProp("pictureInPictureHostManaged", true)` 支持宿主在单 Ability 内管理直播与首页展示，不强制把整个应用退后台，默认不改变旧窗口策略。字段合同与验收边界见[功能与平台差异](docs/功能与平台差异.md)；历史冻结 RC 不包含此字段；本页渠道版本的交付范围以对应 Release 为准。
 
-Maven `1.1.7` 支持三端 Kuikly 轻量点赞事件与评论合并更新。鸿蒙弹幕增量转换配套私有 OHPM `1.1.7`，iOS Git Pod 沿用 `native-1.1.5`。发布与远程消费以对应版本的回执为准，原生接线见[接入指南](docs/接入指南.md#ios-renderer-接入)。
+候选 Maven `1.1.8`、iOS Git Pod `native-1.1.8` 和私有 OHPM `1.1.8` 对齐三端 AtomicPlayer 观看及预览，修复鸿蒙混流系统 PiP 出画。发布与远程消费以对应版本的回执为准，原生接线见[接入指南](docs/接入指南.md#ios-renderer-接入)。
 
 2026-10-23 真机发现 Maven `0.3.0-rc.2` 的公共 View 在 `createEvent()` 中提前注册事件，进入直播时触发 `PagerNotFoundException`。当前候选将注册移至挂载后，并用真实 Kuikly 的事件初始化过程补回归；Android/iOS 同样应升级此公共修复。此后本地又修订鸿蒙 HAR 的历史媒体绑定和成员消息，并新增系统 PiP 候选；这些修订纳入 rc.4，是否已可远程消费以该版本 Release 收据为准，旧 HAR 不包含修复。原生 Pod 保持不变。源码、CI、公开消费及真机复验分别记录。
 
@@ -73,7 +73,7 @@ flowchart TB
 | 根 `live-sdk` | Gradle 聚合工程 | 不发布 Maven 产品；统一两个子模块的 group/version 与 POM 许可 |
 | `live-core` | Android、iOS、OHOS | 公共观看/预览状态机、快照与互动；OHOS 经 `LiveAudiencePlatform` 接入原生 HAR，编译证据按固定 SHA 记录，未做设备验收 |
 | `live-kuikly` | Android、iOS、OHOS RC | Kuikly Native DSL、KuiklyCompose 与薄原生视频 View，无第二套 CMP UI |
-| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP；候选 Pod `1.1.5` / tag `native-1.1.5`；默认 Core、可选 Renderer；旧发布与真机分项结果不代表当前候选验收 |
+| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP，候选 Pod `1.1.8` / tag `native-1.1.8`，默认 Core、可选 Renderer |
 
 Android 最低 API 24。iOS Native 链接的已验证部署基线为 iOS 15，应用同时遵循所选腾讯 SDK 的部署要求。已验证工具链为 Kotlin `2.2.21-1.0.0`、AGP `8.10.1`、当前源码 Kuikly `2.29.1-2.0.21-ohos` / Render `2.29.1`。
 
@@ -175,7 +175,7 @@ val incoming = LiveEmojiProtocol.decode("[TUIEmoji_Heart][TUIEmoji_Unknown]") //
 ## 生命周期与能力边界
 
 - 业务动作应等待 `joinSucceeded`，不能把请求提交或画面创建当成进房成功。
-- 完整观看与列表预览互斥；释放后等待 SDK 离房回调或既有超时，才放行下一会话。旧回调不能更新新房间。
+- 完整观看与列表预览互斥。三端以 `AtomicPlayer` 播放，`leaveChannel()` 正常返回且本地清理完成后放行下一会话。旧回调不能更新新房间。
 - 注销或撤销播放资格前先关闭账号门禁、停止预览，再执行应用的账号清理。原生宿主和 Kuikly 不应另建第二套 SDK 账号状态。
 - 组件提供视频与互动命令，不提供完整直播间 UI、礼物、上麦、开播、服务端协议；Kuikly PiP 命令复用 core，actual 状态由真实系统或宿主回报。
 

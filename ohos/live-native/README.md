@@ -1,8 +1,8 @@
 # 鸿蒙观看接线（RC）
 
-当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。本包版本为 `1.1.7`。
+当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。本包版本为 `1.1.8`。
 
-`@gycrosskit/live-native@1.1.7` 配套 Maven `live-core` / `live-kuikly:1.1.7`。完整观看和静音预览统一由 AtomicPlayer 播放，成员事件及同会话 PiP 接线保留。实际直播行为待真机验收。
+`@gycrosskit/live-native@1.1.8` 配套 Maven `live-core` / `live-kuikly:1.1.8`。完整观看和静音预览统一由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,7 +11,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@1.1.7
+ohpm install @gycrosskit/live-native@1.1.8
 ```
 
 
@@ -38,7 +38,7 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 和合康/康民开播端须在创建直播前成功执行 `TUIRoomEngine.callExperimentalAPI(JSON.stringify({api:'enableUnlimitedRoom',params:{enable:true}}))`；康民已部署页面包含此调用，和合康目前只在本地页面临时验证，尚未持久发布。该选项启用的 feedback 混流是已验证房间的播放前提，不能在鸿蒙观众端补调后让旧房间生效。详见[当前三端边界](../../docs/功能与平台差异.md#atomicplayer-统一方案与三端边界2026-10-27)。
 
-腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。其 `mixSurfaceController` 初始参数承接组件已有的 PiP controller，仍由 SDK 管理渲染与绑定。`leaveChannel()` 仍返回 void，因此通过包入口导出的 `EngineBridge.call('AtomicPlayer.leaveChannel', '{}', liveId)` 等待真实离房回执。5.3.6 将 Store 生命周期迁入原生引擎，回执后用 `StoreFactory.removeStores` 清除已离房频道的缓存引用。频道终态及明确未进频道后的精确 `-2 / not in live room` 可幂等结算，其他错误或本地清理异常关闭准备门禁。
+腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。其 `mixSurfaceController` 初始参数承接组件已有的 PiP controller，仍由 SDK 管理渲染与绑定。完整观看停播后调用 `AtomicPlayer.leaveChannel()`。该方法正常返回后，组件完成本地释放并放行后续操作。
 
 消息和观众列表使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 
@@ -46,26 +46,26 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 ## 本地候选的系统 PiP 接线
 
-组件通过原视频节点的稳定 XComponentController 迁移同一 Surface，不新增媒体进房。宿主把
+AtomicXCore 5.3.6 的全屏混流节点使用 `TEXTURE`，鸿蒙系统 PiP 要求 `SURFACE`。完整混流房间进入 PiP 时，组件创建独立 `SURFACE` 并把同一播放器的混流输出切过去。全屏官方节点保持挂载，即使房间布局刷新也不会抢回 PiP 输出。展开或启动失败时恢复到仍有效的全屏节点；切为分流时退出 PiP，保留当前房间。混流绑定依赖本版本的腾讯控制器回调，升级依赖时需复验。宿主把
 `GycLiveClient.observePictureInPicture(onChanged, onClosed)` 转接到公共页面的真实状态/关闭观察入口，
 页面移除时执行返回的取消函数。可见前台页面的恢复命令调用 `await GycLiveClient.restorePictureInPicture()`；
 后台点击浮窗展开由系统恢复页面，组件不构造宿主 Ability Want。
 
 `enterPictureInPicture` 回执只表示系统启动请求受理；快照以真实 `STARTED/STOPPED` 回调为准。系统 `ABOUT_TO_STOP` 到 `STOPPED` 之间回前台时等待原关闭完成，不再发起恢复停止；主动恢复的同阶段仍保持恢复语义。
 命令必须携带布尔 `wideContent`：横向画布为 1280×720（16:9），标准竖向画布为 720×1280（9:16），与 Android/iOS 的房间布局合同一致。它不是源视频分辨率；视频比例与混流画布由 AtomicPlayer 的 SDK 节点渲染。不能省略内容尺寸，依赖临时 XComponent 大小决定浮窗比例。
-PiP 期间同一 XComponent 也保持目标比例；公共预布局会铺满原窗口，仅设置浮窗尺寸仍会把竖屏 Surface 压进横窗。展开后等待所属页面可见且前台恢复再解除比例约束，关闭、失败或会话释放时清理。
+PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待所属页面可见且前台恢复，再清理独立节点，关闭、失败或会话释放也会清理。
 `updatePictureInPicture(true)` 是宿主预布局提示，不伪造已进入状态。普通后台保留完整观看会话、停止列表预览；单 Ability 宿主在 View 创建后设置 `pictureInPictureHostManaged=true`，真实 PiP STARTED 后隐藏 Audience 子树并显示可操作 Root，不把整个应用退后台。
-注销及释放须先等待本会话 PiP 收尾，再等待频道离房回执。系统拒绝、不支持或会话已失效时返回失败。
+注销及释放等待当前 PiP 窗口实际报告 `STOPPED` 或 `ERROR`，再释放独立渲染面、停播和调用 `leaveChannel()`。系统已发起停止或展开时等待同一个终态。建窗失败会还原全屏并允许重试，等待终态超时则阻止下一会话提前进入。
 
 单 UIAbility 宿主保留 Root/Audience 两个 Renderer。进入 PiP 后使用保留布局和 Renderer 的 `Visibility.Hidden` 隐藏整棵直播子树，不能只依赖透明度或 `HitTestMode.None`，否则子节点仍可能拦截首页触摸。展开恢复同一 Renderer/会话，关闭和注销只清理所属直播；系统最近任务保留一张应用卡片。单 Ability 分项回归已由用户确认，后续整套 Module 候选的设备验收另列。SDK 和组件不负责创建业务首页 Want。
 
-SDK 离房失败会关闭账号门禁，避免声称 SDK 已空闲；自有账号须成功 logout 后重登，借用账号须交原 owner 恢复。未结算的 SDK Promise 会阻塞后续 SDK 操作，公共超时不代表 SDK 已停止。
+离房调用或本地释放异常会关闭账号门禁。自有账号须成功 logout 后重登，借用账号须交原 owner 恢复。尚未返回的进房 Promise 仍在原生队列中串行处理。
 
 ## 最小真机验收
 
 1. 测试环境登录观众账号，使用相同 SDKAppId / liveId，观看 Android/iOS 主播；核对实际画面和声音。
 2. 三端互发文本及现有表情协议，核对原始内容、观众人数、禁言和点赞；SDK 成功与业务后台记账分别验收。
-3. A→B→A 快速切房，退出发生在 join 在途、离房回执迟到及弱网时；旧消息、旧画面不能进入新房间。
+3. A→B→A 快速切房，覆盖 join 在途时退出及弱网。确认旧消息、旧画面不能进入新房间。
 4. 列表静音预览→完整观看→退出回列表，再切后台/前台、账号 A→注销→B；核对旧播放器释放及无后台声音。
 
 本地真机参数保留在受控的忽略目录，不提交 UserSig、账号参数、签名或原始 SDK 日志。替身测试、SDK 声明类型检查、Kotlin 编译、HAR 编译、远程公开消费和真机验收分别记录，当前分项结果见[功能与平台差异](../../docs/功能与平台差异.md)，命令见[开发与验证](../../docs/开发与验证.md)。

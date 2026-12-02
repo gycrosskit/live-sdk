@@ -149,7 +149,7 @@ class IosAtomicAudienceView(
                 listener.onLiveEnded()
             }
         },
-        // common 状态机获得共享 Store 令牌后才允许创建 Swift LiveCoreView。
+        // common 状态机获得共享 Store 令牌后才允许创建 Swift 播放器和视图。
         join = {
             sessionGranted = true
             nativeHost?.let(::mount)
@@ -338,7 +338,7 @@ class IosAtomicAudienceView(
         session.release()
     }
 
-    /** Swift 只执行真实 UIView 释放和 leaveLive；超时与下一会话放行由 common 状态机负责。 */
+    /** Swift 完成本地 UIView 释放和 leaveChannel 调用，由 common 状态机放行下一会话。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
         sessionGranted = false
         val view = nativeView

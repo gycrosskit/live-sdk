@@ -4,7 +4,7 @@ package io.github.gycrosskit.livesdk
 interface LiveAudiencePlatform : LiveHostFollowGateway {
     /** 仅在取得公共会话令牌后调用；结果异步交给 observer。 */
     fun join(liveId: String, observer: LiveAudiencePlatformObserver)
-    /** 完成真实离房后回执；平台须隔离旧请求，不能让迟到 leave 影响下一房间。 */
+    /** 完成本地释放及 SDK 离房调用后通知结果。平台须隔离旧会话和迟到事件。 */
     fun leave(onFinished: (Boolean, Int, String) -> Unit)
     fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit)
     fun sendLike(count: Int, onFinished: (Boolean) -> Unit)

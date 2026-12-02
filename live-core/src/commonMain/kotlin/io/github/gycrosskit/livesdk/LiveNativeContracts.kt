@@ -85,6 +85,6 @@ interface LiveAudienceCommands {
      * @param enabled 平台 PiP 标记，不能单独证明浮窗可见。
      */
     fun updatePictureInPicture(enabled: Boolean)
-    /** 幂等切断当前实例的监听；真实离房完成或超时后才放行共享会话队列。 */
+    /** 幂等切断当前实例的监听，离房调用及本地释放收尾后放行共享会话队列。 */
     fun release()
 }

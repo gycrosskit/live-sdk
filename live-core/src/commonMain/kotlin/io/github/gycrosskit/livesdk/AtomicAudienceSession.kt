@@ -24,10 +24,11 @@ internal interface AtomicAudienceSessionEvents {
 }
 
 /**
- * Android/iOS 共用的 AtomicX 完整观看会话状态机。
+ * 三端共用的 AtomicX 完整观看会话状态机。
  *
  * 它统一处理共享 Store 排队、进离房超时、关播、迟到回调、宿主提前释放和令牌幂等释放。平台层只实现
  * [join] 与 [leave]，并在 SDK 回调到达时调用 `joined`、`joinFailed`、`liveEnded` 等入口。
+ * `AtomicPlayer.leaveChannel()` 正常返回后，平台完成本地清理并通知队列放行。
  */
 internal class AtomicAudienceSession(
     private val liveId: String,
@@ -179,8 +180,9 @@ internal class AtomicAudienceSession(
         }
         try {
             leave { succeeded, code, message ->
+                if (tokenReleased) return@leave
                 if (succeeded) {
-                    AtomicAudienceRuntimeRegistry.info("AtomicX 离房成功，liveId=$liveId")
+                    AtomicAudienceRuntimeRegistry.info("AtomicX 离房处理完成，liveId=$liveId")
                 } else {
                     AtomicAudienceRuntimeRegistry.warning(
                         "AtomicX 离房失败但继续释放会话，" +

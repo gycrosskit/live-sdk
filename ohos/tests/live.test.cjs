@@ -11,6 +11,7 @@ const tick = async () => { for (let i = 0; i < 24; i++) await Promise.resolve();
 function fixture() {
   const calls = [];
   const timers = new Map();
+  const playerEvents = new Set();
   let nextTimer = 0;
   const identity = { user: '', status: 3 };
   let accountEvent = null;
@@ -32,7 +33,7 @@ function fixture() {
     async unfollowUser(ids) { calls.push(['unfollow', ...ids]); this.followed = false; return [{ userID: ids[0], resultCode: this.resultCode }]; },
     async getUserFollowInfo(ids) { return [{ userID: ids[0], resultCode: this.resultCode, followersCount: this.fans }]; },
   };
-  const live = { listeners: new Set(), join: null, leave: null, liveState: { currentLive: { liveID: '' } },
+  const live = { listeners: new Set(), join: null, leaveError: null, liveState: { currentLive: { liveID: '' } },
     async fetchLiveInfo(id) { calls.push(['fetchInfo', id]); if (this.infoError) throw this.infoError; return { liveID: id, liveName: id, notice: '', liveOwner: { userID: 'host', userName: '', avatarURL: '' } }; },
   };
 
@@ -40,27 +41,37 @@ function fixture() {
     constructor() { calls.push(['newPlayer']); }
     state = { playbackStatus: 0 }; listener = null;
     setView(view) { this.view = view; }
-    async joinChannel(id) { calls.push(['join', id]); if (live.join) await live.join.promise; if (live.joinError) throw live.joinError; }
-    leaveChannel() { throw new Error('void leave must not bypass settlement'); }
+    async joinChannel(id) { this.liveId = id; calls.push(['join', id]); if (live.join) await live.join.promise; if (live.joinError) throw live.joinError; }
+    leaveChannel() { calls.push(['leave', this.liveId]); if (live.leaveError) throw live.leaveError; }
     setVolume(value) { this.volume = value; }
     addListener(value) { this.listener = value; } removeListener() { this.listener = null; }
     startPlay(url) { calls.push(['play', url]); } stopPlay() { calls.push(['stop']); }
     getState() { return this.state; }
   }
+  const modes = { SEI_MIXED: 0, SEAT_SINGLE: 1 };
+  class RenderController {
+    mode = modes.SEI_MIXED;
+    surfaceId = '';
+    getMode() { return this.mode; }
+    applyLayout(layout) { this.mode = layout.mode; }
+    onMixStreamViewCreated(id) { this.surfaceId = id; calls.push(['bindSurface', id]); }
+    onMixStreamViewDisposed(id) { if (this.surfaceId === id) this.surfaceId = ''; }
+  }
   const ability = { moveError: null, moveWait: null };
   const windowContext = { windowContext: true, async moveAbilityToBackground() { calls.push(['moveBackground']); if (ability.moveWait) await ability.moveWait.promise; if (ability.moveError) throw ability.moveError; } };
   class BaseView { hostContext = windowContext; getUIContext() { return { getHostContext: () => this.hostContext }; } setProp() { return false; } onDestroy() {} }
-  const sdk = { AtomicPlayer: Player, AtomicLiveController: { create() { return {}; } }, AtomicLiveView: class {}, AtomicLiveViewType: { playView: 0 },
+  const sdk = { AtomicPlayer: Player, AtomicLiveController: { create() { return new RenderController(); } },
+    AtomicLiveView: class { constructor(controller) { this.controller = controller; } }, AtomicLiveViewType: { playView: 0 },
     BarrageStore: { create: () => barrage }, BarrageType: { TEXT: 0 }, LikeStore: { create: () => likes }, LikeListener: class {},
     LiveAudienceStore: { create: () => audience }, LiveAudienceListener: class {}, LiveListStore: { shared: () => live }, LiveListListener: class {},
     LoginStore: { shared: () => login }, LoginStatus: { LOGINED: 1 }, PlayerListener: class {}, PlayerPlaybackStatus: { PLAYING: 2 }, UserProfile: class {},
     V2TIMManager: { getFriendshipManager: () => friendship, getInstance: () => ({ getLoginUser: () => identity.user, getLoginStatus: () => identity.status }) },
-    EngineBridge: { async call(method, data, id) {
-      assert.equal(method, 'AtomicPlayer.leaveChannel'); assert.equal(data, '{}');
-      calls.push(['leave', id]); if (live.leave) await live.leave.promise;
-    } },
+    EngineBridge: {
+      subscribe(channel, handler) { assert.equal(channel, 'AtomicPlayer.event'); playerEvents.add(handler); return handler; },
+      unsubscribe(handler) { assert.equal(playerEvents.delete(handler), true); calls.push(['unsubscribePlayerEvent']); },
+    },
   };
-  const pip = { supported: true, controllers: [], createWait: null, startWait: null,
+  const pip = { supported: true, autoLoad: true, autoStop: true, controllers: [], createWait: null, startWait: null,
     PiPState: { ABOUT_TO_START: 1, STARTED: 2, ABOUT_TO_STOP: 3, STOPPED: 4, ABOUT_TO_RESTORE: 5, ERROR: 6 },
     PiPTemplateType: { VIDEO_LIVE: 3 },
     isPiPEnabled() { return this.supported; },
@@ -70,7 +81,7 @@ function fixture() {
         on(type, callback) { this.listener = callback; }, off() { this.listener = null; },
         setAutoStartEnabled(enabled) { calls.push(['autoPiP', enabled]); },
         async startPiP() { calls.push(['startPiP']); this.emit(1); if (pip.startWait) await pip.startWait.promise; },
-        async stopPiP() { calls.push(['stopPiP']); this.emit(3); this.emit(4); },
+        async stopPiP() { calls.push(['stopPiP']); this.emit(3); if (pip.autoStop) this.emit(4); },
         emit(state) { this.listener?.(state, 'test'); },
       };
       this.controllers.push(controller); return controller;
@@ -85,8 +96,9 @@ function fixture() {
     const module = { exports: {} };
     vm.runInNewContext(result.outputText, { module, exports: module.exports, require(name) {
       if (name === '@tencentcloud/atomicxcore') return sdk;
+      if (name.endsWith('/AtomicLiveControllerImpl')) return { AtomicLiveControllerImpl: RenderController };
+      if (name.endsWith('/AtomicSeatLayout')) return { AtomicViewListMode: modes };
       if (name === '@tencentcloud/liteavsdk_professional') throw new Error('manual TRTC must not be loaded');
-      if (name.endsWith('/impl/common/StoreFactory')) return { StoreFactory: { shared: { removeStores(id) { calls.push(['removeStores', id]); } } } };
       if (name === '@kit.AbilityKit') return {};
       if (name === '@kuikly-open/render') return { KuiklyRenderBaseView: BaseView };
       if (name === '@ohos.PiPWindow') return { default: pip };
@@ -99,7 +111,25 @@ function fixture() {
     cache.set(name, module.exports); return module.exports;
   }
   const { GycLiveClient: client, NativeLiveSession: Session } = load('GycLiveClient');
-  return { client, Session, View: load('GycLiveView').GycLiveView, calls, timers, identity, login, live, barrage, audience, pip, ability, windowContext, friendship, likes, accountExpired() { accountEvent?.(); } };
+  const { GycLiveView } = load('GycLiveView');
+  class View extends GycLiveView {
+    call(method, params, callback) {
+      const before = this.pictureInPictureSurface;
+      const result = super.call(method, params, callback);
+      if (method === 'sdkJoin' && this.surfaceController.surfaceId) {
+        this.session?.audienceRenderer?.onMixStreamViewCreated(this.surfaceController.surfaceId);
+      }
+      const surface = this.pictureInPictureSurface;
+      if (method === 'enterPictureInPicture' && surface && surface !== before && pip.autoLoad) {
+        surface.controller.surfaceId = `pip-${surface.request}`;
+        this.pictureInPictureSurfaceLoaded(surface);
+      }
+      return result;
+    }
+  }
+  return { client, Session, View, modes, calls, timers, identity, login, live, barrage, audience, pip, ability, windowContext, friendship, likes, playerEvents,
+    playerEvent(id, event) { for (const handler of [...playerEvents]) handler(id, JSON.stringify(event)); },
+    accountExpired() { accountEvent?.(); } };
 }
 
 test('owned login does not wait for user profile; owned logout cleans the actual identity', async () => {
@@ -132,20 +162,19 @@ test('preview is muted and never joins the complete live room; stop clears the s
   session.player.state.playbackStatus = 2; [...f.timers.values()][0]();
   assert.equal(events.at(-1).state, 'PLAYING');
   await f.client.leave(session); assert.equal(f.timers.size, 0);
+  assert.equal(f.calls.some(c => c[0] === 'leave'), false);
 });
 
-test('release while joining waits for join and leave before allowing the next room', async () => {
+test('release while joining waits for join, then submits leave before the next room', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
-  f.live.join = deferred(); f.live.leave = deferred();
+  f.live.join = deferred();
   const a = new f.Session('A', 1, false, () => {});
   const entering = f.client.enter(a); const failed = assert.rejects(entering, /released/);
   await tick(); const leaving = f.client.leave(a);
   const b = new f.Session('B', 2, false, () => {}); const next = f.client.enter(b);
   await tick(); assert.equal(f.calls.filter(c => c[0] === 'join').length, 1);
-  f.live.join.resolve(); await tick();
-  assert.equal(f.calls.some(c => c[0] === 'join' && c[1] === 'B'), false);
-  f.live.leave.resolve(); await failed; await leaving; await next;
-  assert.equal(f.calls.some(c => c[0] === 'join' && c[1] === 'B'), true);
+  f.live.join.resolve(); await failed; await leaving; await next;
+  assert.deepEqual(f.calls.filter(c => c[0] === 'join' || c[0] === 'leave'), [['join', 'A'], ['leave', 'A'], ['join', 'B']]);
   await f.client.leave(b);
 });
 
@@ -210,9 +239,10 @@ test('released barrage cannot report success and old events stop reaching the ob
   const events = []; const session = new f.Session('A', 1, false, event => events.push(event));
   await f.client.enter(session); session.observe();
   f.barrage.pending = deferred(); const sending = session.sendBarrage('hello'); const failed = assert.rejects(sending, /released/);
-  const listener = session.player.listener;
+  const [listener] = f.playerEvents;
   await f.client.leave(session); const count = events.length;
-  listener.liveEnded(0); listener.playerError(-1, 'late'); f.barrage.pending.resolve(); await failed;
+  listener('A', '{"type":"onLiveEnded"}'); listener('A', '{"type":"onPlayerError","message":"late"}');
+  f.barrage.pending.resolve(); await failed;
   assert.equal(events.length, count); assert.equal(f.barrage.barrageState.messageList.listeners.size, 0);
 });
 
@@ -270,11 +300,11 @@ test('initial mute waits for common joined acknowledgement and repeated observat
   view.onDestroy(); await tick(); assert.equal(f.audience.listeners.size, 0);
 });
 
-test('failed leave blocks later rooms instead of pretending the SDK is idle', async () => {
+test('a synchronous leave exception blocks later rooms and can recover through owned logout', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
   const a = new f.Session('A', 1, false, () => {}); await f.client.enter(a);
-  f.live.leave = deferred(); const leaving = f.client.leave(a); const failed = assert.rejects(leaving, /network/);
-  await tick(); f.live.leave.reject(new Error('network')); await failed;
+  f.live.leaveError = new Error('native leave failed');
+  await assert.rejects(f.client.leave(a), /native leave failed/);
   assert.equal(f.client.isReady(), false);
   await assert.rejects(f.client.enter(new f.Session('B', 2, false, () => {})), /not ready/);
   await f.client.logout(); await f.client.login(123, 'viewer', 'sig', {});
@@ -324,7 +354,7 @@ test('join failure still leaves; a throwing media cleanup does not skip SDK leav
 test('missing room keeps its original join error, settles leave, and permits login and a later live room', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
   const events = []; const view = new f.View(); view.setProp('nativeLiveEvent', e => events.push(e)); view.attach();
-  f.live.join = deferred(); f.live.leave = deferred();
+  f.live.join = deferred();
   let result;
   view.call('sdkJoin', JSON.stringify({ generation: 1, liveId: 'ended' }), value => result = value);
   await tick(); f.live.join.reject(Object.assign(new Error('room not exist'), { code: 100004 }));
@@ -333,31 +363,20 @@ test('missing room keeps its original join error, settles leave, and permits log
   assert.equal(f.client.isReady(), true);
   assert.equal(events.some(e => e.type === 'visibility' && e.ready === false), false);
   let left; view.call('sdkLeave', JSON.stringify({ generation: 1 }), value => left = value); await tick();
-  f.live.leave.reject(Object.assign(new Error('not in live room'), { code: -2 })); await tick();
   assert.equal(left.success, true); assert.equal(f.calls.filter(c => c[0] === 'leave').length, 1);
-  f.live.join = null; f.live.leave = null;
+  f.live.join = null;
   await f.client.login(123, 'viewer', 'sig', {});
   let next; view.call('sdkJoin', JSON.stringify({ generation: 2, liveId: 'running' }), value => next = value); await tick();
   assert.equal(next.success, true); assert.equal(f.calls.some(c => c[0] === 'play' && c[1] === 'livekit://liveid=running'), true);
   view.onDestroy(); await tick();
 });
 
-test('exact not-in-room is benign only for an unjoined channel; other leave and local errors block reuse', async () => {
-  for (const scenario of ['different-error', 'already-joined', 'local-cleanup-failed']) {
-    const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
-    const session = new f.Session('A', 1, false, () => {});
-    if (scenario === 'already-joined') await f.client.enter(session);
-    else {
-      f.live.join = deferred(); const failed = assert.rejects(f.client.enter(session)); await tick();
-      f.live.join.reject(new Error('join failed')); await failed;
-      if (scenario === 'local-cleanup-failed') session.player.stopPlay = () => { throw new Error('local cleanup failed'); };
-    }
-    f.live.leave = deferred();
-    const failed = assert.rejects(f.client.leave(session)); await tick();
-    f.live.leave.reject(Object.assign(new Error(scenario === 'different-error' ? 'other SDK error' : 'not in live room'), { code: -2 })); await failed;
-    assert.equal(f.client.isReady(), false, scenario);
-    await assert.rejects(f.client.enter(new f.Session('B', 2, false, () => {})), /not ready/);
-  }
+test('closing a session before it attempts to join never calls player leave', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+  const session = new f.Session('A', 1, false, () => {});
+  await f.client.leave(session);
+  await assert.rejects(f.client.enter(session), /released/);
+  assert.equal(f.calls.some(c => c[0] === 'join' || c[0] === 'leave'), false);
 });
 
 test('SDK view rejects a stale leave and suppresses old snapshot publication', async () => {
@@ -390,29 +409,47 @@ test('full watch uses one AtomicPlayer channel with sound and the same view, wit
   await f.client.enter(session); session.observe();
   assert.equal(session.player.volume, 100); assert.equal(session.player.view, session.view);
   assert.deepEqual(f.calls.filter(c => ['join', 'fetchInfo', 'play'].includes(c[0])), [['join', 'A'], ['fetchInfo', 'A'], ['play', 'livekit://liveid=A']]);
-  session.player.listener.playerError(-1001, 'play failed');
-  session.player.listener.liveEnded(0); session.player.listener.kickedOut(0, 'kicked');
+  f.playerEvent('A', { type: 'onPlayerError', code: -1001, message: 'play failed' });
+  f.playerEvent('A', { type: 'onLiveEnded' }); f.playerEvent('A', { type: 'onKickedOut', message: 'kicked' });
   assert.deepEqual(events.filter(e => ['playbackError', 'ended', 'kickedOut'].includes(e.type)).map(e => e.type), ['playbackError', 'ended']);
-  const oldListener = session.player.listener;
-  await f.client.leave(session); const count = events.length; oldListener.liveEnded(0);
+  const [oldListener] = f.playerEvents;
+  await f.client.leave(session); const count = events.length; oldListener('A', '{"type":"onLiveEnded"}');
   assert.equal(events.length, count);
-  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores'), [['removeStores', 'A']]);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'leave'), [['leave', 'A']]);
 });
 
-test('AtomicPlayer leave waits for the real SDK result before releasing room stores and next room', async () => {
+test('local cleanup and public leave submission precede the next room; old events stay isolated', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
-  const a = new f.Session('A', 1, false, () => {}); await f.client.enter(a);
-  f.live.leave = deferred(); const leaving = f.client.leave(a);
-  const b = new f.Session('B', 2, false, () => {}); const entering = f.client.enter(b);
+  const events = [];
+  const nextEvents = [];
+  const presentation = deferred();
+  const a = new f.Session('A', 1, false, e => events.push(e), () => presentation.promise); await f.client.enter(a);
+  const [oldListener] = f.playerEvents;
+  const leaving = f.client.leave(a);
+  const b = new f.Session('B', 2, false, e => nextEvents.push(e)); const entering = f.client.enter(b);
   await tick(); assert.equal(f.calls.filter(c => c[0] === 'join').length, 1);
-  assert.equal(f.calls.some(c => c[0] === 'removeStores'), false);
-  f.live.leave.resolve(); await leaving; await entering;
-  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores'), [['removeStores', 'A']]);
-  assert.ok(f.calls.findIndex(c => c[0] === 'removeStores') < f.calls.findIndex(c => c[0] === 'join' && c[1] === 'B'));
+  assert.equal(f.calls.some(c => c[0] === 'leave'), false);
+  presentation.resolve(); await leaving; await entering;
+  assert.deepEqual(f.calls.filter(c => ['join', 'stop', 'leave', 'unsubscribePlayerEvent'].includes(c[0])),
+    [['join', 'A'], ['unsubscribePlayerEvent'], ['stop'], ['leave', 'A'], ['join', 'B']]);
+  oldListener('A', '{"type":"onPlayerError","message":"stale error"}');
+  f.playerEvent('A', { type: 'onKickedOut', message: 'stale kick' });
+  f.playerEvent('A', { type: 'onLiveEnded' });
+  f.playerEvent('A', { type: 'onPlayerError', code: -1, message: 'stale error' });
+  f.playerEvent('', { type: 'onLiveEnded' });
+  await f.client.leave(a);
+  assert.deepEqual(events, []);
+  assert.deepEqual(nextEvents, []);
+  f.playerEvent('B', { type: 'onKickedOut', message: 'kick B' });
+  assert.equal(nextEvents.length, 1);
+  assert.equal(nextEvents[0].type, 'kickedOut');
+  assert.equal(nextEvents[0].message, 'kick B');
+  assert.equal(b.closed, false);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'leave'), [['leave', 'A']]);
   await f.client.leave(b);
 });
 
-test('player view parameters preserve the exact SDK view and PiP Surface controller', async () => {
+test('the official renderer keeps the SDK view and its own XComponentController', async () => {
   const f = fixture(); const { view } = await joinedView(f);
   const parameters = view.playerViewParameters(view.session);
   assert.equal(parameters.view, view.session.view);
@@ -428,7 +465,7 @@ async function joinedView(f) {
   return { view, events };
 }
 
-test('PiP acceptance and layout hints do not impersonate actual state; original Surface controller is supplied', async () => {
+test('PiP uses a dedicated Surface and acceptance does not impersonate actual state', async () => {
   const f = fixture(); const { view, events } = await joinedView(f);
   const changed = []; let closed = 0; const unsubscribe = f.client.observePictureInPicture(e => changed.push(e), () => closed++);
   view.call('updatePictureInPicture', JSON.stringify({ enabled: true }), null);
@@ -436,7 +473,8 @@ test('PiP acceptance and layout hints do not impersonate actual state; original 
   assert.equal(reply.accepted, true);
   assert.deepEqual(changed, [false]); assert.equal(events.some(e => e.type === 'pictureInPictureChanged'), false);
   const config = f.calls.find(c => c[0] === 'createPiP')[1];
-  assert.equal(config.componentController, view.surfaceController); assert.equal(config.context.windowContext, true);
+  assert.equal(config.componentController, view.pictureInPictureSurface.controller);
+  assert.notEqual(config.componentController, view.surfaceController); assert.equal(config.context.windowContext, true);
   assert.equal(config.contentWidth, 1280); assert.equal(config.contentHeight, 720);
   assert.equal(view.pictureInPictureAspect, 16 / 9);
   assert.equal(view.playerViewParameters(view.session).mixSurfaceController, view.surfaceController);
@@ -449,6 +487,61 @@ test('PiP acceptance and layout hints do not impersonate actual state; original 
   assert.equal(view.pictureInPictureAspect, -1);
   assert.deepEqual(changed, [false, true, false]); assert.equal(closed, 1);
   unsubscribe(); view.onDestroy(); await tick();
+});
+
+test('restoring after SDK texture recreation binds the latest fullscreen output without restarting playback', async () => {
+  const f = fixture(); const { view } = await joinedView(f);
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick();
+  const surface = view.pictureInPictureSurface;
+  f.pip.controllers[0].emit(2);
+  view.setVisible(false);
+  view.session.audienceRenderer.onMixStreamViewCreated('new-texture');
+  view.session.audienceRenderer.onMixStreamViewDisposed('surface');
+  assert.equal(view.session.audienceRenderer.surfaceId, surface.surfaceId);
+  await f.client.restorePictureInPicture();
+  assert.equal(view.pictureInPictureSurface, surface);
+  view.setVisible(true);
+  assert.equal(view.session.audienceRenderer.surfaceId, 'new-texture');
+  assert.equal(view.pictureInPictureSurface, null);
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick();
+  const next = view.pictureInPictureSurface;
+  assert.notEqual(next.controller, surface.controller);
+  view.pictureInPictureSurfaceDestroyed(surface);
+  assert.equal(view.session.audienceRenderer.surfaceId, next.surfaceId);
+  assert.equal(f.calls.filter(c => c[0] === 'join').length, 1);
+  assert.equal(f.calls.filter(c => c[0] === 'play').length, 1);
+  view.onDestroy(); await tick();
+});
+
+test('leaving while waiting for PiP Surface does not hold the next room or accept a stale load', async () => {
+  const f = fixture(); const { view } = await joinedView(f); f.pip.autoLoad = false;
+  let reply;
+  view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r);
+  const surface = view.pictureInPictureSurface; await tick();
+  assert.equal(f.pip.controllers.length, 0);
+  view.call('sdkLeave', '{"generation":1}', null);
+  view.call('sdkJoin', '{"generation":2,"liveId":"B"}', null);
+  await tick(); await tick();
+  surface.controller.surfaceId = 'late'; view.pictureInPictureSurfaceLoaded(surface); await tick();
+  assert.equal(reply.accepted, false);
+  assert.equal(f.pip.controllers.length, 0);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'join'), [['join', 'A'], ['join', 'B']]);
+  assert.equal(f.calls.some(c => c[0] === 'bindSurface' && c[1] === 'late'), false);
+  view.onDestroy(); await tick();
+});
+
+test('a change to per-seat playback restores the room and rejects system PiP in that mode', async () => {
+  const f = fixture(); const { view } = await joinedView(f);
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick(); f.pip.controllers[0].emit(2);
+  view.session.audienceRenderer.applyLayout({ mode: f.modes.SEAT_SINGLE }); await tick();
+  assert.equal(view.pictureInPictureSurface, null);
+  assert.equal(f.calls.filter(c => c[0] === 'stopPiP').length, 1);
+  assert.equal(f.calls.filter(c => c[0] === 'leave').length, 0);
+  let reply;
+  view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick();
+  assert.equal(reply.accepted, false);
+  assert.equal(f.pip.controllers.length, 1);
+  view.onDestroy(); await tick();
 });
 
 test('PiP protects entering and active background playback, but a real close drops that protection', async () => {
@@ -501,18 +594,27 @@ test('release during PiP creation prevents a late start and logout still settles
   view.onDestroy(); await tick();
 });
 
-test('release waits for pending PiP start, then stops it before allowing the next room', async () => {
-  const f = fixture(); const { view, events } = await joinedView(f); f.pip.startWait = deferred();
+test('release waits for pending PiP start and actual STOPPED before allowing the next room', async () => {
+  const f = fixture(); const { view, events } = await joinedView(f); f.pip.startWait = deferred(); f.pip.autoStop = false;
   let reply; view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick();
-  const oldCallback = f.pip.controllers[0].listener;
+  const controller = f.pip.controllers[0]; const oldCallback = controller.listener;
+  const surface = view.pictureInPictureSurface;
   view.call('sdkLeave', JSON.stringify({ generation: 1 }), null);
   view.call('sdkJoin', JSON.stringify({ generation: 2, liveId: 'B' }), null); await tick();
   assert.equal(f.calls.filter(c => c[0] === 'join').length, 1);
   f.pip.startWait.resolve(); await tick(); await tick();
+  assert.equal(f.calls.filter(c => c[0] === 'stopPiP').length, 1);
+  assert.equal(f.calls.some(c => c[0] === 'leave'), false);
+  assert.equal(view.pictureInPictureSurface, surface);
+  assert.equal(surface.session.audienceRenderer.surfaceId, surface.surfaceId);
+  const actualEvents = events.filter(e => e.type === 'pictureInPictureChanged').length;
+  controller.emit(2);
+  assert.equal(events.filter(e => e.type === 'pictureInPictureChanged').length, actualEvents);
+  controller.emit(4); await tick(); await tick();
   assert.equal(reply.accepted, false);
   const stop = f.calls.findIndex(c => c[0] === 'stopPiP'); const leave = f.calls.findIndex(c => c[0] === 'leave');
   assert.ok(stop >= 0 && leave > stop); assert.equal(f.calls.filter(c => c[0] === 'join').length, 2);
-  const actualEvents = events.filter(e => e.type === 'pictureInPictureChanged').length;
+  assert.equal(view.pictureInPictureSurface, null);
   oldCallback(2, 'late');
   assert.equal(events.filter(e => e.type === 'pictureInPictureChanged').length, actualEvents);
   view.setVisible(false); f.client.setForeground(false);
@@ -531,6 +633,77 @@ test('unsupported or failed PiP start restores normal visibility gating and perm
   view.setVisible(false); assert.equal(events.filter(e => e.type === 'visibility').at(-1).visible, true);
   view.setVisible(true); f.pip.startWait = null;
   view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick(); assert.equal(reply.accepted, true);
+  view.onDestroy(); await tick();
+});
+
+test('failed system PiP window creation restores fullscreen and permits retry without calling stop', async () => {
+  const f = fixture(); const { view } = await joinedView(f); f.pip.startWait = deferred();
+  let reply; view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick();
+  const controller = f.pip.controllers[0];
+  controller.stopPiP = async () => {
+    f.calls.push(['stopPiP']);
+    throw Object.assign(new Error('window state is abnormal'), { code: 1300012 });
+  };
+  f.pip.startWait.reject(Object.assign(new Error('failed to create window'), { code: 1300013 })); await tick();
+  assert.equal(reply.accepted, false);
+  assert.equal(f.calls.some(c => c[0] === 'stopPiP'), false);
+  assert.equal(view.session.audienceRenderer.surfaceId, 'surface');
+  assert.equal(view.pictureInPictureSurface, null); assert.equal(controller.listener, null);
+  f.pip.startWait = null;
+  view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick();
+  assert.equal(reply.accepted, true);
+  view.onDestroy(); await tick();
+});
+
+test('missing PiP terminal event times out after stop acceptance and blocks the next room', async () => {
+  const f = fixture(); const { view } = await joinedView(f); f.pip.autoStop = false;
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick();
+  const controller = f.pip.controllers[0]; controller.emit(2);
+  let reply; view.call('sdkLeave', '{"generation":1}', r => reply = r); await tick();
+  view.call('sdkJoin', '{"generation":2,"liveId":"B"}', null); await tick();
+  assert.equal(reply, undefined);
+  assert.equal(f.calls.some(c => c[0] === 'leave'), false);
+  assert.equal(f.timers.size, 1);
+  [...f.timers.values()][0](); await tick(); await tick();
+  assert.equal(reply.success, false);
+  assert.equal(f.client.isReady(), false);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'join'), [['join', 'A']]);
+  assert.equal(f.calls.filter(c => c[0] === 'leave').length, 1);
+  assert.equal(view.pictureInPictureSurface, null); assert.equal(controller.listener, null);
+  view.onDestroy(); await tick();
+});
+
+test('system restore notification reaches cleanup of a closed session before it requests stop', async () => {
+  const f = fixture(); const { view } = await joinedView(f);
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick();
+  const controller = f.pip.controllers[0]; controller.emit(f.pip.PiPState.STARTED);
+  let reply; view.call('sdkLeave', '{"generation":1}', r => reply = r);
+  controller.emit(f.pip.PiPState.ABOUT_TO_RESTORE); await tick();
+  assert.equal(f.calls.some(c => c[0] === 'stopPiP' || c[0] === 'leave'), false);
+  assert.ok(view.pictureInPictureSurface);
+  controller.emit(f.pip.PiPState.STOPPED); await tick();
+  assert.equal(reply.success, true);
+  assert.equal(f.calls.filter(c => c[0] === 'leave').length, 1);
+  view.onDestroy(); await tick();
+});
+
+test('native repeated-stop rejection waits for the late system restore and terminal callbacks', async () => {
+  const f = fixture(); const { view } = await joinedView(f);
+  view.call('enterPictureInPicture', '{"wideContent":true}', null); await tick();
+  const controller = f.pip.controllers[0]; controller.emit(f.pip.PiPState.STARTED);
+  controller.stopPiP = async () => {
+    f.calls.push(['stopPiP']);
+    throw Object.assign(new Error('repeated PiP operation'), { code: 1300015 });
+  };
+  let reply; view.call('sdkLeave', '{"generation":1}', r => reply = r); await tick();
+  assert.equal(f.calls.filter(c => c[0] === 'stopPiP').length, 1);
+  assert.equal(f.calls.some(c => c[0] === 'leave'), false);
+  assert.ok(view.pictureInPictureSurface);
+  controller.emit(f.pip.PiPState.ABOUT_TO_RESTORE);
+  controller.emit(f.pip.PiPState.STOPPED); await tick();
+  assert.equal(reply.success, true);
+  assert.equal(f.calls.filter(c => c[0] === 'leave').length, 1);
+  assert.equal(f.client.isReady(), true);
   view.onDestroy(); await tick();
 });
 
@@ -783,12 +956,12 @@ test('original join failure reaches the common owner before genuine cleanup fail
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
   const sequence = []; const view = new f.View();
   view.setProp('nativeLiveEvent', e => { if (e.type === 'visibility' && !e.ready) sequence.push('not-ready'); }); view.attach();
-  f.live.join = deferred(); f.live.leave = deferred();
+  f.live.join = deferred();
   view.call('sdkJoin', JSON.stringify({ generation: 1, liveId: 'failed' }), result => sequence.push(result.code));
   await tick(); f.live.join.reject(Object.assign(new Error('join rejected'), { code: 100005 })); await tick();
   assert.deepEqual(sequence, [100005]); assert.equal(f.client.isReady(), true);
+  f.live.leaveError = new Error('native leave failed');
   let left; view.call('sdkLeave', JSON.stringify({ generation: 1 }), result => left = result); await tick();
-  f.live.leave.reject(Object.assign(new Error('cleanup failed'), { code: -7 })); await tick();
   assert.equal(sequence[0], 100005); assert.ok(sequence.includes('not-ready')); assert.equal(left.success, false);
   await assert.rejects(f.client.login(123, 'viewer', 'sig', {}), /Previous leave failed/);
   view.onDestroy();
@@ -811,27 +984,28 @@ test('follow gateway validates the actual owner and per-user SDK result; late SD
 
 test('foreign identity takeover during an owned room cleanup cannot be logged out or replaced', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
-  const session = new f.Session('A', 1, false, () => {}); await f.client.enter(session);
-  f.live.leave = deferred();
+  const presentation = deferred();
+  const session = new f.Session('A', 1, false, () => {}, () => presentation.promise); await f.client.enter(session);
   const changing = f.client.login(456, 'second', 'sig', {});
   const rejected = assert.rejects(changing, /Foreign|superseded/);
   await tick(); f.identity.user = 'external'; f.login.sdkAppID = 789;
-  f.live.leave.resolve(); await rejected;
+  presentation.resolve(); await rejected;
   assert.equal(f.identity.user, 'external');
   assert.equal(f.calls.filter(c => c[0] === 'logout').length, 0);
   assert.equal(f.calls.filter(c => c[0] === 'login').length, 1);
 });
 
 
-test('a terminal while join is pending cannot restart playback; exact already-left completion settles once', async () => {
+test('a terminal while join is pending cannot restart playback; leave is submitted once', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
   f.live.join = deferred(); const events = [];
   const session = new f.Session('A', 1, false, e => events.push(e));
   const joining = f.client.enter(session); const failed = assert.rejects(joining, /ended while joining/);
-  await tick(); session.player.listener.liveEnded(0); f.live.join.resolve(); await failed;
+  await tick(); f.playerEvent('A', { type: 'onLiveEnded' }); f.live.join.resolve(); await failed;
   assert.equal(f.calls.some(c => c[0] === 'play'), false);
-  f.live.leave = deferred(); const leaving = f.client.leave(session); await tick();
-  f.live.leave.reject(Object.assign(new Error('not in live room'), { code: -2 })); await leaving;
+  await f.client.leave(session);
+  await f.client.leave(session);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'leave'), [['leave', 'A']]);
   assert.equal(f.client.isReady(), true);
   assert.equal(events.filter(e => e.type === 'ended').length, 1);
 });
@@ -845,7 +1019,7 @@ test('metadata failure preserves the error and still settles the acquired channe
   await f.client.leave(session); assert.equal(f.client.isReady(), true);
   f.live.infoError = null;
   const next = new f.Session('B', 2, false, () => {}); await f.client.enter(next); await f.client.leave(next);
-  assert.deepEqual(f.calls.filter(c => c[0] === 'removeStores').map(c => c[1]), ['A', 'B']);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'leave').map(c => c[1]), ['A', 'B']);
 });
 
 
