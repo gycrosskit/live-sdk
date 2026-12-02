@@ -1,9 +1,10 @@
 import { AtomicPlayer, AtomicLiveController, AtomicLiveView, AtomicLiveViewType, BarrageStore,
   Barrage, BarrageType, LikeStore, LikeListener, LiveAudienceStore, LiveAudienceListener,
-  LiveListStore, LiveInfo, LiveUserInfo, LoginStore, LoginStatus, ErrorInfo,
-  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge } from '@tencentcloud/atomicxcore';
+  LiveListStore, LiveInfo, LiveUserInfo, LoginStore, LoginStatus,
+  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge, SubscriptionToken } from '@tencentcloud/atomicxcore';
 import { common } from '@kit.AbilityKit';
-import { StoreFactory } from '@tencentcloud/atomicxcore/src/main/ets/impl/common/StoreFactory';
+import { AtomicLiveControllerImpl } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicLiveControllerImpl';
+import { AtomicSeatLayout, AtomicViewListMode } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicSeatLayout';
 
 export interface LiveNativeEvent {
   type: string;
@@ -29,8 +30,9 @@ export interface LiveMessage {
 class LiveAccountObserver {}
 export interface LivePictureInPictureOwner { restorePictureInPicture(): Promise<void>; }
 interface LivePictureInPictureObserver { changed: (enabled: boolean) => void; closed: () => void; }
+interface LivePlayerEngineEvent { type?: string; code?: number; message?: string; }
 
-/** 仅原生 SDK 操作串行；commonMain 仍负责观看排队和超时。未结算的 SDK Promise 不允许被下一房间越过。 */
+/** 串行执行原生 SDK 操作；commonMain 仍负责观看排队和超时。 */
 export class GycLiveClient {
   private static queue: Promise<void> = Promise.resolve();
   private static owner: NativeLiveSession | null = null;
@@ -138,7 +140,7 @@ export class GycLiveClient {
       GycLiveClient.changed();
       await GycLiveClient.owner?.close();
       if (revision !== GycLiveClient.accountRevision) throw new Error('Login superseded');
-      // leave 等待期间其他 SDK 也可能换号；旧的 ownsActual 不能授权注销新的外部身份。
+      // 观看和 PiP 清理期间其他 SDK 也可能换号；旧的 ownsActual 不能授权注销新的外部身份。
       if (GycLiveClient.currentUserId() !== actual || LoginStore.shared().sdkAppID !== app) {
         throw new Error('Foreign IM identity or unknown SDKAppId; logout its owner first');
       }
@@ -233,6 +235,48 @@ class LiveDataListener implements DataChangeListener {
   onDatasetChange(_operations: DataOperation[]): void { this.changed(); }
 }
 
+// shortcut: AtomicX 5.3.6 does not expose a PiP output; use its mix-surface callbacks until a public binding is available.
+class AudienceRenderController extends AtomicLiveControllerImpl {
+  private fullscreenSurfaceId: string = '';
+  private pipSurfaceId: string = '';
+  private onMixedOutputLost: (() => void) | null = null;
+
+  canUsePictureInPicture(): boolean {
+    return this.fullscreenSurfaceId.length > 0 && this.getMode() === AtomicViewListMode.SEI_MIXED;
+  }
+
+  onMixStreamViewCreated(surfaceId: string): void {
+    this.fullscreenSurfaceId = surfaceId;
+    // The vendor renderer can recreate its TEXTURE on a change of canvas or seats.
+    if (!this.pipSurfaceId) super.onMixStreamViewCreated(surfaceId);
+  }
+
+  onMixStreamViewDisposed(surfaceId: string): void {
+    if (this.fullscreenSurfaceId === surfaceId) this.fullscreenSurfaceId = '';
+    if (!this.pipSurfaceId) super.onMixStreamViewDisposed(surfaceId);
+  }
+
+  applyLayout(layout: AtomicSeatLayout): void {
+    super.applyLayout(layout);
+    if (this.getMode() !== AtomicViewListMode.SEI_MIXED) this.onMixedOutputLost?.();
+  }
+
+  startPictureInPicture(surfaceId: string, onMixedOutputLost: () => void): void {
+    if (!surfaceId || !this.canUsePictureInPicture()) throw new Error('Picture in picture is not ready');
+    this.pipSurfaceId = surfaceId;
+    this.onMixedOutputLost = onMixedOutputLost;
+    super.onMixStreamViewCreated(surfaceId);
+  }
+
+  stopPictureInPicture(surfaceId: string): void {
+    if (!surfaceId || this.pipSurfaceId !== surfaceId) return;
+    this.pipSurfaceId = '';
+    this.onMixedOutputLost = null;
+    super.onMixStreamViewDisposed(surfaceId);
+    if (this.fullscreenSurfaceId) super.onMixStreamViewCreated(this.fullscreenSurfaceId);
+  }
+}
+
 /** 一实例一房间一代次；不维护业务快照、消息去重或点赞节流。 */
 export class NativeLiveSession {
   readonly liveId: string;
@@ -241,6 +285,7 @@ export class NativeLiveSession {
   private emit: (event: LiveNativeEvent) => void;
   readonly player: AtomicPlayer;
   readonly view: AtomicLiveView;
+  readonly audienceRenderer: AudienceRenderController | null;
   closed: boolean = false;
   info: LiveInfo | null = null;
   private joined: boolean = false;
@@ -265,6 +310,7 @@ export class NativeLiveSession {
   private likeListener: LikeListener = new LikeListener();
   private audienceListener: LiveAudienceListener = new LiveAudienceListener();
   private playerListener: PlayerListener = new PlayerListener();
+  private playerEventToken: SubscriptionToken | null = null;
 
   constructor(liveId: string, generation: number, preview: boolean, emit: (event: LiveNativeEvent) => void,
     stopPresentation: () => Promise<void> = async () => {}) {
@@ -274,7 +320,8 @@ export class NativeLiveSession {
     this.emit = emit;
     this.stopPresentation = stopPresentation;
     this.player = new AtomicPlayer();
-    this.view = new AtomicLiveView(AtomicLiveController.create(AtomicLiveViewType.playView));
+    this.audienceRenderer = preview ? null : new AudienceRenderController(AtomicLiveViewType.playView);
+    this.view = new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
     this.player.setView(this.view);
     this.player.setVolume(preview ? 0 : 100);
     this.playerListener.playerError = (code, message) => this.event({
@@ -297,14 +344,36 @@ export class NativeLiveSession {
   }
 
   private onChannelEnded(type: string, message: string = ''): void {
-    if (this.identity !== GycLiveClient.currentUserId() || this.channelEnded) return;
+    if (!this.valid() || this.channelEnded) return;
     this.channelEnded = true;
     this.event({ type: this.preview ? 'previewState' : type, state: 'FAILED', message: message });
   }
 
+  private onPlayerEngineEvent(liveId: string, payload: string): void {
+    if (liveId !== this.liveId || !this.valid()) return;
+    let event: LivePlayerEngineEvent;
+    try { event = JSON.parse(payload) as LivePlayerEngineEvent; } catch (_) { return; }
+    if (!event || typeof event !== 'object') return;
+    const message = typeof event.message === 'string' ? event.message : '';
+    if (event.type === 'onLiveEnded') this.onChannelEnded('ended');
+    else if (event.type === 'onKickedOut') this.onChannelEnded('kickedOut', message);
+    else if (event.type === 'onPlayerError') this.event({ type: 'playbackError', state: 'FAILED',
+      code: typeof event.code === 'number' ? event.code : -1, message: message });
+  }
+
+  private removePlayerEvents(): void {
+    const token = this.playerEventToken;
+    this.playerEventToken = null;
+    if (token) EngineBridge.unsubscribe(token);
+    if (this.preview) this.player.removeListener(this.playerListener);
+  }
+
   async open(): Promise<void> {
-    this.player.addListener(this.playerListener);
-    if (!this.preview) {
+    if (this.preview) {
+      this.player.addListener(this.playerListener);
+    } else {
+      // AtomicX 5.3.6 的 PlayerListener 会丢弃引擎房间 ID；正式观看按原始 ID 过滤事件。
+      this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
       this.joinAttempted = true;
       await this.player.joinChannel(this.liveId);
       this.joined = true;
@@ -465,7 +534,7 @@ export class NativeLiveSession {
     // PiP 必须在共享房间退出前收尾，包括账号 logout 触发的直接会话释放。
     try { await this.stopPresentation(); } catch (_) { cleanupFailed = true; }
     const cleanup: Array<() => void> = [
-      () => this.player.removeListener(this.playerListener), () => this.player.stopPlay(),
+      () => this.removePlayerEvents(), () => this.player.stopPlay(),
       () => this.barrage?.barrageState.messageList.unregisterDataChangeListener(this.messageChanges),
       () => this.audienceStore?.liveAudienceState.audienceList.unregisterDataChangeListener(this.audienceChanges),
       () => this.audienceStore?.removeLiveAudienceListener(this.audienceListener),
@@ -473,18 +542,10 @@ export class NativeLiveSession {
     ];
     cleanup.forEach(action => { try { action(); } catch (_) { cleanupFailed = true; } });
     try {
-      if (this.joinAttempted) {
-        // shortcut: AtomicPlayer.leaveChannel 仍返回 void；公开接口支持等待回执后再移除桥接。
-        try { await EngineBridge.call('AtomicPlayer.leaveChannel', '{}', this.liveId); }
-        catch (error) {
-          const failure = error as ErrorInfo;
-          if (this.joined && !this.channelEnded || failure.code !== -2 || failure.message !== 'not in live room') throw error as Error;
-        }
-        // 5.3.6 由原生引擎结算 Store 生命周期，此处只撤掉已离房频道的缓存引用。
-        StoreFactory.shared.removeStores(this.liveId);
-      }
-      GycLiveClient.didClose(this, !cleanupFailed);
+      // 公开 API 调用返回即完成本地退出流程，SDK 自行处理频道及其 Store。
+      if (this.joinAttempted) this.player.leaveChannel();
       if (cleanupFailed) throw new Error('SDK cleanup failed');
+      GycLiveClient.didClose(this, true);
     } catch (error) { GycLiveClient.didClose(this, false); throw error as Error; }
     finally { this.joined = false; }
   }

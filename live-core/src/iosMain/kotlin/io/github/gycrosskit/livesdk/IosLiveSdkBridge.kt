@@ -365,10 +365,10 @@ interface IosLiveSdkBridge {
     fun makeAudienceView(liveId: String, observer: IosAudiencePlayerObserver): UIView
 
     /**
-     * 离房完成后才回调，common 会据此放行下一场观看或列表预览。
+     * 本地视图释放和离房调用完成后回调，common 会据此放行下一场观看或列表预览。
      *
      * @param view 当前实例拥有的原生 View，以对象身份判断归属。
-     * @param callback 当前操作的完成回执；Native 结果在 Main 交付。
+     * @param callback 本地释放结果，在 Main 交付。
      */
     fun releaseAudienceView(view: UIView, callback: IosLiveOperationCallback)
 }
