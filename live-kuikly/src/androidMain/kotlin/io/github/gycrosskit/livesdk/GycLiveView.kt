@@ -55,7 +55,7 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             "room" -> {
                 try {
                     val next = KuiklyLiveRoom.parse(propValue as String)
-                    if (room?.liveId != next.liveId || room?.preview != next.preview) stop()
+                    if (room?.matchesSession(next) != true) stop()
                     room = next
                     explicitRelease = false
                     schedulePlayback()
@@ -163,9 +163,11 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks { if (token == generation) emit(it) }, likeReporter)
             audience = player
             addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            snapshotJob = scope?.launch { player.snapshots.collect { snapshot ->
-                emit(snapshot.toKuiklySnapshotEventMap())
-            } }
+            snapshotJob = scope?.launch {
+                player.snapshots.collectKuiklyAudienceEvents(request.lightweightAudienceEvents,
+                    emitSnapshot = { emit(it.toKuiklySnapshotEventMap()) },
+                    emitLike = { emit(it.kuiklyLikeEffectFields()) })
+            }
         } else if (!request.active) stop()
     }
 

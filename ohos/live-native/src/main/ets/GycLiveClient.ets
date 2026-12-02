@@ -216,10 +216,14 @@ export class GycLiveClient {
 
 class LiveDataListener implements DataChangeListener {
   private changed: () => void;
-  constructor(changed: () => void) { this.changed = changed; }
+  private added: (index: number) => void;
+  constructor(changed: () => void, added?: (index: number) => void) {
+    this.changed = changed;
+    this.added = added ?? (() => changed());
+  }
   onDataReloaded(): void { this.changed(); }
-  onDataAdded(_index: number): void { this.changed(); }
-  onDataAdd(_index: number): void { this.changed(); }
+  onDataAdded(index: number): void { this.added(index); }
+  onDataAdd(index: number): void { this.added(index); }
   onDataMoved(_from: number, _to: number): void { this.changed(); }
   onDataMove(_from: number, _to: number): void { this.changed(); }
   onDataDeleted(_index: number): void { this.changed(); }
@@ -253,8 +257,10 @@ export class NativeLiveSession {
   private barrage: BarrageStore | null = null;
   private audienceStore: LiveAudienceStore | null = null;
   private likeStore: LikeStore | null = null;
-  private messageChanges: LiveDataListener = new LiveDataListener(() => this.messages());
+  private messageChanges: LiveDataListener = new LiveDataListener(() => this.messages(), index => this.messages(index));
   private barrageKeys: Set<string> = new Set();
+  private barrageWindow: string[] = [];
+  private barrageSize: number = 0;
   private audienceChanges: LiveDataListener = new LiveDataListener(() => this.audience());
   private likeListener: LikeListener = new LikeListener();
   private audienceListener: LiveAudienceListener = new LiveAudienceListener();
@@ -372,23 +378,51 @@ export class NativeLiveSession {
   private event(event: LiveNativeEvent): void {
     if (this.valid()) { event.generation = this.generation; this.emit(event); }
   }
-  private messages(): void {
+  private messages(addedIndex: number = -1): void {
     if (!this.valid() || !this.barrage) return;
-    const messages = this.barrage.barrageState.messageList.getAllData().slice(-200).map((item: Barrage): LiveMessage => {
-      return { sequence: item.sequence, timestampSeconds: item.timestampInSecond,
-        senderId: item.sender.userID, senderName: item.sender.userName, senderAvatarUrl: item.sender.avatarURL,
-        content: item.messageType === BarrageType.TEXT ? item.textContent : '', businessId: item.businessID, data: item.data };
-    });
+    const source = this.barrage.barrageState.messageList;
+    const size = source.totalCount();
+    // 只有 SDK 明确报单条尾部追加且长度吻合才读取该项；重载、移动、删除或批量修改重新扫描窗口。
+    if (addedIndex === this.barrageSize && size === addedIndex + 1) {
+      const item = source.getData(addedIndex);
+      if (item) {
+        const content = item.messageType === BarrageType.TEXT ? item.textContent : '';
+        const key = this.barrageKey(item, content);
+        const duplicate = this.barrageKeys.has(key);
+        this.barrageSize = size;
+        this.barrageWindow.push(key);
+        if (this.barrageWindow.length > 200) {
+          const expired = this.barrageWindow.shift();
+          if (expired !== undefined && !this.barrageWindow.includes(expired)) this.barrageKeys.delete(expired);
+        }
+        this.barrageKeys.add(key);
+        if (!duplicate) this.event({ type: 'messages', messages: [this.liveMessage(item, content)] });
+        return;
+      }
+    }
     const keys: Set<string> = new Set();
-    const delta = messages.filter(item => {
-      const key = JSON.stringify([item.senderId, item.sequence, item.timestampSeconds, item.content, item.businessId, item.data]);
-      const duplicate = this.barrageKeys.has(key) || keys.has(key);
+    const window: string[] = [];
+    const delta: LiveMessage[] = [];
+    for (const item of source.getAllData().slice(-200)) {
+      const content = item.messageType === BarrageType.TEXT ? item.textContent : '';
+      const key = this.barrageKey(item, content);
+      if (!this.barrageKeys.has(key) && !keys.has(key)) delta.push(this.liveMessage(item, content));
       keys.add(key);
-      return !duplicate;
-    });
+      window.push(key);
+    }
     // 与 SDK 当前列表同寿命；UI 淘汰及成员消息不影响源列表去重，重连新身份仍可进入。
+    this.barrageSize = size;
+    this.barrageWindow = window;
     this.barrageKeys = keys;
     if (delta.length > 0) this.event({ type: 'messages', messages: delta });
+  }
+  private barrageKey(item: Barrage, content: string): string {
+    return JSON.stringify([item.sender.userID, item.sequence, item.timestampInSecond, content, item.businessID, item.data]);
+  }
+  private liveMessage(item: Barrage, content: string): LiveMessage {
+    return { sequence: item.sequence, timestampSeconds: item.timestampInSecond,
+      senderId: item.sender.userID, senderName: item.sender.userName, senderAvatarUrl: item.sender.avatarURL,
+      content: content, businessId: item.businessID, data: item.data };
   }
   private audience(): void {
     if (!this.valid() || !this.audienceStore) return;

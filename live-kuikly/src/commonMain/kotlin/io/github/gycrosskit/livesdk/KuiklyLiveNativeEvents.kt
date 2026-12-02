@@ -16,7 +16,15 @@ internal fun kuiklyLiveCallbacks(emit: (String) -> Unit) = LivePlaybackCallbacks
 internal fun liveEventJson(type: String, code: Int = 0, message: String = "") =
     JSONObject().put("type", type).put("code", code).put("message", message).toString()
 
-internal data class KuiklyLiveRoom(val liveId: String, val preview: Boolean, val active: Boolean) {
+internal data class KuiklyLiveRoom(
+    val liveId: String,
+    val preview: Boolean,
+    val active: Boolean,
+    val lightweightAudienceEvents: Boolean = false,
+) {
+    fun matchesSession(other: KuiklyLiveRoom): Boolean =
+        liveId == other.liveId && preview == other.preview && lightweightAudienceEvents == other.lightweightAudienceEvents
+
     companion object {
         fun parse(value: String): KuiklyLiveRoom {
             val json = JSONObject(value)
@@ -25,7 +33,8 @@ internal data class KuiklyLiveRoom(val liveId: String, val preview: Boolean, val
                 (json.opt("active") == null || json.opt("active") is Boolean)) { "Invalid room configuration" }
             val liveId = json.optString("liveId")
             require(liveId.isNotBlank()) { "liveId must not be blank" }
-            return KuiklyLiveRoom(liveId, json.optBoolean("preview"), json.optBoolean("active", true))
+            return KuiklyLiveRoom(liveId, json.optBoolean("preview"), json.optBoolean("active", true),
+                json.optString("audienceEventProtocol") == "lightweight-v1")
         }
     }
 }
