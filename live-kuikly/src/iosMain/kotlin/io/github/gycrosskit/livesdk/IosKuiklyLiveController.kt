@@ -42,7 +42,7 @@ class IosKuiklyLiveController(private val onEvent: (String) -> Unit) {
         if (released) return
         try {
             val next = KuiklyLiveRoom.parse(value)
-            if (room?.liveId != next.liveId || room?.preview != next.preview) stop()
+            if (room?.matchesSession(next) != true) stop()
             room = next
             explicitRelease = false
             reconcile()
@@ -125,9 +125,11 @@ class IosKuiklyLiveController(private val onEvent: (String) -> Unit) {
                 val player = IosLiveAudienceSession(request.liveId, kuiklyLiveCallbacks { if (!released && token == generation) onEvent(it) }, likeReporter)
                 audience = player
                 mount(player.view)
-                snapshots = scope.launch { player.snapshots.collect { snapshot ->
-                    onEvent(snapshot.toKuiklySnapshotEventJson().toString())
-                } }
+                snapshots = scope.launch {
+                    player.snapshots.collectKuiklyAudienceEvents(request.lightweightAudienceEvents,
+                        emitSnapshot = { onEvent(it.toKuiklySnapshotEventJson().toString()) },
+                        emitLike = { onEvent(it.kuiklyLikeEffectJson().toString()) })
+                }
             } catch (_: Exception) { onEvent(liveEventJson("joinFailed", -1, "iOS live bridge is not installed")) }
         } else if (!request.active) stop()
     }

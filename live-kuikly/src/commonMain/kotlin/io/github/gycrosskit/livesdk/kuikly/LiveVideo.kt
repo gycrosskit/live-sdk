@@ -30,7 +30,8 @@ fun LiveVideo(
 /**
  * 需要业务注入的同一视频入口，保留原六参数入口供已有消费者使用。
  * likeReporter 在节点创建时注入；切换业务归属须由宿主用 key 创建新节点。
- * roomExtras 仅透传宿主 adapter 所需字段，不能覆盖 liveId/preview/active。
+ * roomExtras 透传宿主 adapter 字段，不能覆盖 liveId/preview/active。
+ * `audienceEventProtocol=lightweight-v1` 同时启用独立点赞事件和评论合并，依赖先绑定监听再提交 room。
  */
 @Composable
 fun LiveVideo(

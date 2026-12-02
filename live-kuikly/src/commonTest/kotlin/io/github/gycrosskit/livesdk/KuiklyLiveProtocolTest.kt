@@ -13,6 +13,16 @@ class KuiklyLiveProtocolTest {
         assertFails { KuiklyLiveRoom.parse("{\"liveId\":\" \"}") }
     }
 
+    @Test fun lightweightEventProtocolIsExplicitAndKeepsLongSequence() {
+        assertTrue(KuiklyLiveRoom.parse("""{"liveId":"room","audienceEventProtocol":"lightweight-v1"}""").lightweightAudienceEvents)
+        assertFalse(KuiklyLiveRoom.parse("""{"liveId":"room","audienceEventProtocol":"future-version"}""").lightweightAudienceEvents)
+        val sequence = Int.MAX_VALUE.toLong() + 1
+        val event = JSONObject(sequence.kuiklyLikeEffectJson().toString())
+        assertEquals(sequence.kuiklyLikeEffectFields()["type"], event.optString("type"))
+        assertEquals(sequence, event.optLong("sequence"))
+        assertFalse(event.has("snapshot"))
+    }
+
     @Test fun snapshotKeepsTheExistingMessageAndHostContract() {
         val snapshot = LiveAudienceContentSnapshot.Empty.copy(
             messages = listOf(LiveAudienceMessageSnapshot(7L, 3.5, "u", "name", "avatar", "a\"b", "biz", "payload", LiveAudienceMessageKind.MEMBER_LEFT)),
