@@ -38,7 +38,7 @@ internal class KuiklyNativeLiveController(
             "configuration" -> {
                 try {
                     val next = KuiklyLiveRoom.parse(event.optString("room"))
-                    if (room?.liveId != next.liveId || room?.preview != next.preview) stop()
+                    if (room?.matchesSession(next) != true) stop()
                     room = next
                     explicitRelease = false
                 } catch (_: Exception) {
@@ -161,9 +161,11 @@ internal class KuiklyNativeLiveController(
                 }
             }, kuiklyLiveCallbacks { if (token == generation) publish(JSONObject(it)) }, likeReporter)
             audience = session
-            snapshots = scope.launch { session.snapshots.collect {
-                if (token == generation) publish(it.toKuiklySnapshotEventJson())
-            } }
+            snapshots = scope.launch {
+                session.snapshots.collectKuiklyAudienceEvents(request.lightweightAudienceEvents,
+                    emitSnapshot = { if (token == generation) publish(it.toKuiklySnapshotEventJson()) },
+                    emitLike = { if (token == generation) publish(it.kuiklyLikeEffectJson()) })
+            }
         }
     }
 

@@ -107,7 +107,7 @@ class KuiklyLiveAttr : Attr() {
 /** 原生 SDK 确认后的会话事件与中立快照，不代替宿主业务路由。 */
 class KuiklyLiveEvent : Event() {
     /**
-     * type 对应 SDK 已确认的事件；snapshot 携带现有中立快照的 JSON。
+     * `snapshot` 携带中立快照；启用轻量协议后，`likeEffect` 单独携带 `sequence`。
      *
      * @param handler Renderer 接收原生事件 JSON 的处理器。
      */

@@ -6,7 +6,7 @@ plugins {
 }
 
 group = providers.environmentVariable("GROUP").orElse("com.github.gycrosskit.live-sdk").get()
-version = providers.environmentVariable("VERSION").orElse("1.1.6").get()
+version = providers.environmentVariable("VERSION").orElse("1.1.7").get()
 
 
 allprojects {

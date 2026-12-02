@@ -13,6 +13,7 @@ import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -207,6 +208,55 @@ class KuiklyLiveLifecycleTest {
             AndroidLiveSdkRuntime.updateSessionReady(false)
             activity.pause().stop().destroy()
         }
+    }
+
+    @Test fun lightweightEventsKeepLikesOutOfSnapshotsAndMergeCommentBursts() = withHost { parent, view, _ ->
+        val events = mutableListOf<Map<String, Any>>()
+        val callback: KuiklyRenderCallback = {
+            @Suppress("UNCHECKED_CAST")
+            events += it as Map<String, Any>
+        }
+        view.setProp("room", """{"liveId":"test-room","audienceEventProtocol":"lightweight-v1"}""")
+        view.setProp("liveEvent", callback)
+        parent.addView(view)
+        idleMain()
+        val player = ShadowLiveAudienceSession.latest
+        val main = shadowOf(Looper.getMainLooper())
+        fun emitLikes(sequence: Long) {
+            player.state.value = player.state.value.copy(likeEffectSequence = sequence)
+            idleMain()
+        }
+        fun comment(sequence: Long) {
+            val latest = player.state.value
+            player.state.value = latest.copy(messages = latest.messages +
+                LiveAudienceMessageSnapshot(sequence, 123.0, "viewer", "Viewer", "", "Message $sequence"))
+            idleMain()
+        }
+        val lastSequence = Int.MAX_VALUE.toLong() + 2
+        emitLikes(lastSequence - 1)
+        emitLikes(lastSequence)
+        assertEquals(listOf("joinSucceeded", "snapshot"), events.map { it["type"] })
+        main.idleFor(Duration.ofMillis(80))
+        assertEquals(mapOf("type" to "likeEffect", "sequence" to lastSequence), events.last())
+        assertEquals(1, events.count { it["type"] == "snapshot" })
+
+        comment(1)
+        comment(2)
+        assertEquals(1, events.count { it["type"] == "snapshot" })
+        main.idleFor(Duration.ofMillis(16))
+        val snapshot = events.last()["snapshot"] as Map<*, *>
+        assertEquals(listOf(1L, 2L), (snapshot["messages"] as List<*>).map { (it as Map<*, *>)["sequence"] })
+        assertEquals(lastSequence, snapshot["likeEffectSequence"])
+
+        comment(3)
+        emitLikes(lastSequence + 1)
+        player.state.value = player.state.value.copy(interactionReady = false)
+        idleMain()
+        assertEquals(false, (events.last()["snapshot"] as Map<*, *>)["interactionReady"])
+        parent.removeView(view)
+        main.idleFor(Duration.ofMillis(100))
+        assertEquals(1, events.count { it["type"] == "likeEffect" })
+        assertEquals(3, events.count { it["type"] == "snapshot" })
     }
 
     private fun withHost(block: (FrameLayout, GycLiveView, LifecycleRegistry) -> Unit) {

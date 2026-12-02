@@ -20,6 +20,7 @@ function fixture() {
     async setSelfInfo() {},
   };
   const source = () => ({ listeners: new Set(), values: [], getAllData() { return this.values; },
+    getData(index) { return this.values[index] ?? null; }, totalCount() { return this.values.length; },
     registerDataChangeListener(value) { this.listeners.add(value); }, unregisterDataChangeListener(value) { this.listeners.delete(value); } });
   const barrage = { barrageState: { messageList: source(), isMessageDisable: false }, async sendTextMessage(message) { calls.push(['barrage', message]); if (barrage.pending) await barrage.pending.promise; } };
   const audience = { listeners: new Set(), liveAudienceState: { audienceCount: 0, audienceList: source(), messageBannedUserList: source() }, async fetchAudienceList() {},
@@ -190,9 +191,17 @@ test('cumulative barrage datasets emit only new identities across member events 
   listener.onDataReloaded();
   assert.equal(batches().at(-1).messages[0].timestampSeconds, 202, 'reused sequence after reconnect remains a new identity');
   const current = source.values[0];
+  const getAllData = source.getAllData;
+  let fullReads = 0;
+  source.getAllData = () => { fullReads++; return getAllData.call(source); };
   source.values.push({ ...current, businessID: 'business', data: 'id|payload|data' });
   listener.onDataAdded(1);
   assert.equal(batches().at(-1).messages.length, 1, 'structured identity must keep business and payload fields distinct');
+  assert.equal(fullReads, 0, 'a confirmed single tail append needs only an indexed read');
+  source.values.unshift(message(80));
+  listener.onDataAdded(0);
+  assert.equal(fullReads, 1, 'a non-tail addition must reconcile the window');
+  assert.equal(batches().at(-1).messages[0].sequence, 80);
   await f.client.leave(session);
 });
 
