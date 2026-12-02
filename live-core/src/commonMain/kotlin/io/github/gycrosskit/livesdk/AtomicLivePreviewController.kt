@@ -40,10 +40,10 @@ interface AtomicLivePreviewPlayback {
     fun stopAndDetach(liveId: String)
 }
 
-/** 完整直播间占用共享 Store 时，预览必须等待离房完成后才能真正启动。 */
+/** 完整观看占用共享 Store 时，预览等待其离房调用及本地释放收尾。 */
 interface AtomicLivePreviewStartGate {
     /**
-     * 申请 [token] 的启动权；可能等待完整观看离房后才调用 [start]。
+     * 申请 [token] 的启动权。完整观看正在结束时，待其释放队列后调用 [start]。
      *
      * @param token 按对象身份区分的启动申请，取消时须传同一对象。
      * @param start 获得共享会话执行权后在 Main 调用的启动动作。

@@ -36,7 +36,7 @@ public protocol GycLiveLongCallback {
 public protocol GycAudiencePlayerObserver {
     /// SDK 已确认当前观看会话进房。
     func onJoinSucceeded()
-    /// 当前房间与主播信息，来自进房回执，非宿主第二次请求。
+    /// 当前房间与主播信息，由原生组件在进房后查询。
     /// - Parameter roomId: 腾讯直播间 ID。
     /// - Parameter liveName: 直播名称，可为空。
     /// - Parameter notice: 直播公告，可为空。

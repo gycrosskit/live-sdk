@@ -22,8 +22,8 @@ internal interface AtomicAudienceSessionGate {
 /**
  * 串行管理进程级 AtomicX 完整观看会话，并为列表预览提供空闲门禁。
  *
- * Android 与 iOS 的 AtomicX 都暴露共享 Store。快速退出并进入另一房间时，旧房间的迟到回调或
- * `leaveLive` 可能误伤新房间与列表预览。本协调器只负责跨端一致的排队、超时和令牌规则，不持有
+ * 三端 AtomicX 都使用共享 Store。快速退出并进入另一房间时，旧房间的迟到回调或
+ * 重复离房可能误伤新房间与列表预览。本协调器只负责跨端一致的排队、超时和令牌规则，不持有
  * Activity、UIView、SDK Store 或业务状态。
  */
 internal object AtomicAudienceSessionCoordinator : AtomicAudienceSessionGate {
