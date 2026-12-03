@@ -40,7 +40,10 @@ kotlin {
             api("com.tencent.kuikly-open:core-render-android:2.29.1-2.0.21-ohos")
             implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+        }
         androidUnitTest.dependencies { implementation("org.robolectric:robolectric:4.16.1") }
     }
 }

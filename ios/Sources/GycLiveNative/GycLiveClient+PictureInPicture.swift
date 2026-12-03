@@ -1,7 +1,7 @@
-import AtomicXCore
+import RTCRoomEngine
 import UIKit
 
-/** AtomicXCore 系统 PiP 接线；前台应用内小窗仍由 `AudiencePresentationBridge` 管理。 */
+/** RoomEngine 系统 PiP 接线；前台应用内小窗仍由 `AudiencePresentationBridge` 管理。 */
 extension GycLiveClient {
     /// 返回值只代表请求已提交；系统实际状态由宿主 PiP 生命周期回调同步，实验接口回执不改变观看快照。
     /// - Parameter wideContent: true 使用横向画布，false 使用竖向画布。
@@ -51,7 +51,7 @@ extension GycLiveClient {
         }
     }
 
-    /** 关闭 SDK 管理的系统 PiP；退出直播时必须先关闭，避免 SDK 残留后台播放状态。 */
+    /** 关闭 RoomEngine 管理的系统 PiP；退出直播时必须先关闭，避免 SDK 残留后台播放状态。 */
     @MainActor
     func releasePictureInPicture(notify: Bool) {
         guard pictureInPictureEnabled, let liveID = activeLiveID else {
@@ -66,7 +66,7 @@ extension GycLiveClient {
         )
     }
 
-    /** 通过 AtomicXCore 直播 Store 提交带 `room_id` 的请求，保留当前观看会话。 */
+    /** 使用 RoomEngine 带 `room_id` 的实验接口路由到当前直播子播放器。 */
     @MainActor
     private func configurePictureInPicture(
         enabled: Bool,
@@ -113,19 +113,19 @@ extension GycLiveClient {
         let requestSerial = pictureInPictureRequestSerial
         let generation = audienceGeneration
         pictureInPictureEnabled = enabled
-        LiveListStore.shared.callExperimentalAPI(jsonStr: jsonString) { [weak self] code, _, response in
+        TUIRoomEngine.sharedInstance().callExperimentalAPI(jsonStr: jsonString) { [weak self] response in
             self?.onMain {
                 guard let self, requestSerial == self.pictureInPictureRequestSerial,
                       generation == self.audienceGeneration, self.activeLiveID == liveID else { return }
-                let success = code == 0 && self.isPictureInPictureResponseSuccessful(response)
+                let success = self.isPictureInPictureResponseSuccessful(response)
                 self.pictureInPictureEnabled = enabled && success
-                let message = "iOS AtomicXCore 画中画响应，code=\(code), enable=\(enabled), success=\(success)"
+                let message = "iOS RoomEngine 画中画响应，enable=\(enabled), success=\(success)"
                 if success {
                     self.log(.info, message)
                 } else {
                     self.log(.warning, message)
                 }
-                // SDK 的 enable 回执只是准备成功，不能据此报告系统浮窗已可见。
+                // RoomEngine 的 enable 回执只是准备成功，不能据此报告系统浮窗已可见。
                 // 会话关闭时清理 false；启动/停止的真实状态由宿主 updatePictureInPicture 同步。
                 if notify && !enabled {
                     self.audienceObserver?.onPictureInPictureChanged(enabled: false)
@@ -136,7 +136,7 @@ extension GycLiveClient {
         return true
     }
 
-    /** 只把明确错误判为失败，兼容 SDK 不带响应正文的情况。 */
+    /** 只把明确错误判为失败，兼容 RoomEngine 旧版空响应。 */
     private func isPictureInPictureResponseSuccessful(_ response: String) -> Bool {
         let normalized = response.lowercased()
         if normalized.contains("illegal api") ||

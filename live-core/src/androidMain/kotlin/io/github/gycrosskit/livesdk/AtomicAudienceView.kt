@@ -13,24 +13,29 @@ import io.trtc.tuikit.atomicxcore.api.barrage.Barrage
 import io.trtc.tuikit.atomicxcore.api.barrage.BarrageStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceStore
+import io.trtc.tuikit.atomicxcore.api.live.LiveEndedReason
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfo
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfoCompletionHandler
+import io.trtc.tuikit.atomicxcore.api.live.LiveKickedOutReason
+import io.trtc.tuikit.atomicxcore.api.live.LiveListListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveListStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveUserInfo
-import io.trtc.tuikit.atomicxcore.api.view.AtomicLiveView
-import io.trtc.tuikit.atomicxcore.api.view.AtomicLiveViewType
+import io.trtc.tuikit.atomicxcore.api.view.CoreViewType
+import io.trtc.tuikit.atomicxcore.api.view.LiveCoreView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
  * AtomicX 观看端会话与原生播放器入口。
  *
- * 本类只管理腾讯会话、Store 和 SDK 播放生命周期；直播间操作层 UI 由宿主绘制。
+ * 本类只管理腾讯会话、Store 和 SDK `LiveCoreView` 生命周期；直播间操作层 UI 由宿主绘制。
  * 类本身不继承 Android View，原生视频容器由宿主挂载。
  *
  * @param context 当前页面 Context，在实例存活期间持有。
@@ -47,13 +52,18 @@ class AtomicAudienceView(
     // 会话资源：所有 AtomicX Store 和回调都限定在本实例生命周期内。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val liveListStore = LiveListStore.shared()
+    private val onDemandAudienceList = MutableStateFlow(false)
+    private var audienceListRequest: Long? = null
+    private var startedAudienceListRequest: Long? = null
+    private var audienceFetchInFlight = false
     // 与 iOS 共用不可变快照和去重规则；Store 回调必须先切回主线程。
     private val snapshotStore = LiveAudienceSnapshotStore(
         liveId = liveId,
         initialIntroduction = context.getString(R.string.atomic_audience_no_introduction),
     )
-    private val player get() = AndroidAtomicPlayback.player
-    private val liveView = AtomicLiveView(context, viewType = AtomicLiveViewType.PLAY_VIEW)
+    private val liveCoreView = LiveCoreView(context, null, 0, CoreViewType.PLAY_VIEW).apply {
+        setLiveID(liveId)
+    }
     private val roomInfoController = LiveHostFollowController(
         gateway = AndroidLiveHostFollowGateway,
         scope = scope,
@@ -72,20 +82,26 @@ class AtomicAudienceView(
     private var barrageStore: BarrageStore? = null
     private var audienceStore: LiveAudienceStore? = null
     private var interactionStoresReleased = false
-    private var joinRequested = false
-    private var stopObservingPlayer: (() -> Unit)? = null
 
-    private fun observePlayerEvents() {
-        stopObservingPlayer = AndroidAtomicPlayback.observe(liveId) { event ->
-            if (interactionStoresReleased) return@observe
-            when (event.optString("type")) {
-                "onPlayerError" -> AtomicAudienceRuntimeRegistry.warning(
-                    "AtomicX 直播播放错误，liveId=$liveId, code=${event.optInt("code", -1)}",
-                )
-                "onLiveEnded" -> session.liveEnded(event.optString("message"))
-                "onKickedOut" -> {
+    private val liveListListener = object : LiveListListener() {
+        override fun onLiveEnded(liveID: String, reason: LiveEndedReason, message: String) {
+            post {
+                if (!interactionStoresReleased && liveID == liveId) {
+                    releaseInteractionStores()
+                    session.liveEnded(message)
+                }
+            }
+        }
+
+        override fun onKickedOutOfLive(
+            liveID: String,
+            reason: LiveKickedOutReason,
+            message: String,
+        ) {
+            post {
+                if (!interactionStoresReleased && liveID == liveId) {
                     AtomicAudienceRuntimeRegistry.warning(
-                        "AtomicX 当前观众被移出直播间，liveId=$liveId, reason=${event.optInt("reason", -1)}",
+                        "AtomicX 当前观众被移出直播间，liveId=$liveId, reason=$reason, message=$message",
                     )
                     releaseRoomResources()
                     session.release()
@@ -155,6 +171,8 @@ class AtomicAudienceView(
         },
         join = ::joinLive,
         leave = ::leaveLive,
+        // 4.3.3.29 的回执会先写共享 currentLive，应用层无法用 token 撤销该写入。
+        awaitStoreCallbackAfterTimeout = true,
     )
 
     /**
@@ -162,12 +180,13 @@ class AtomicAudienceView(
      * 但 AtomicX 的 Barrage、LiveInfo 与 LiveUserInfo 不会越过模块边界。
      */
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = snapshotStore.snapshots
+    internal val audienceListResults get() = snapshotStore.audienceListResults.asStateFlow()
 
     override val snapshot: LiveAudienceContentSnapshot
         get() = snapshotStore.snapshot()
 
     /** 当前实例 SDK 视频 View，只用于 Main 上挂载，不承载业务 UI。 */
-    val nativeView: android.view.View get() = liveView
+    val nativeView: android.view.View get() = liveCoreView
 
     override fun like() = likeController.like()
 
@@ -200,7 +219,7 @@ class AtomicAudienceView(
     }
 
     /**
-     * 幂等释放当前观看实例。公共队列保留令牌直到本实例处理完停播和离房调用。
+     * 幂等释放当前观看实例。真正交出共享 Store 需等待腾讯离房回执，等待的新房有独立的排队超时。
      */
     override fun release() {
         AtomicAudienceRuntimeRegistry.info("释放 AtomicX 观看会话，liveId=$liveId")
@@ -209,19 +228,16 @@ class AtomicAudienceView(
     }
 
     private fun joinLive() {
-        player.setView(liveView)
-        observePlayerEvents()
-        joinRequested = true
-        player.joinChannel(
+        liveListStore.addLiveListListener(liveListListener)
+        liveListStore.joinLive(
             liveId,
-            object : CompletionHandler {
-                override fun onSuccess() {
+            object : LiveInfoCompletionHandler {
+                override fun onSuccess(liveInfo: LiveInfo) {
                     post {
                         // 状态机先接纳回执；退出/超时后的成功只清理 SDK，不能先复活旧房间快照。
                         session.joined {
-                            startPlayback()
+                            updateLiveInfo(liveInfo)
                             bindInteractionStores()
-                            fetchLiveInfo()
                         }
                     }
                 }
@@ -231,44 +247,6 @@ class AtomicAudienceView(
                 }
             },
         )
-    }
-
-    private fun startPlayback() {
-        try {
-            player.setVolume(100)
-            player.startPlay("livekit://liveid=$liveId")
-        } catch (error: RuntimeException) {
-            AtomicAudienceRuntimeRegistry.warning("AtomicX 开始拉流异常，liveId=$liveId", error)
-        }
-    }
-
-    private fun fetchLiveInfo() {
-        try {
-            liveListStore.fetchLiveInfo(
-                liveId,
-                object : LiveInfoCompletionHandler {
-                    override fun onSuccess(liveInfo: LiveInfo) {
-                        post {
-                            if (!interactionStoresReleased && session.isJoined && liveInfo.liveID == liveId) {
-                                updateLiveInfo(liveInfo)
-                            }
-                        }
-                    }
-
-                    override fun onFailure(code: Int, desc: String) {
-                        post {
-                            if (!interactionStoresReleased && session.isJoined) {
-                                AtomicAudienceRuntimeRegistry.warning(
-                                    "AtomicX 获取直播间资料失败，liveId=$liveId, code=$code, message=$desc",
-                                )
-                            }
-                        }
-                    }
-                },
-            )
-        } catch (error: RuntimeException) {
-            AtomicAudienceRuntimeRegistry.warning("AtomicX 获取直播间资料异常，liveId=$liveId", error)
-        }
     }
 
     private fun bindInteractionStores() {
@@ -292,19 +270,15 @@ class AtomicAudienceView(
             LiveAudienceStore.create(liveId).also { store ->
                 store.addLiveAudienceListener(liveAudienceListener)
                 scope.launch {
-                    combine(
-                        store.liveAudienceState.audienceList,
-                        store.liveAudienceState.audienceCount,
-                    ) { users, count -> users to count }.collect { (users, count) ->
-                        snapshotStore.updateAudience(
-                            users = users.map { user ->
-                                LiveAudienceUserSnapshot(user.userID, user.userName, user.avatarURL)
-                            },
-                            count = count,
-                        )
+                    onDemandAudienceList.collectLatest { onDemand ->
+                        if (onDemand) {
+                            store.liveAudienceState.audienceCount.collect(snapshotStore::updateAudienceCount)
+                        } else {
+                            combine(store.liveAudienceState.audienceList, store.liveAudienceState.audienceCount, ::Pair)
+                                .collect { (users, count) -> snapshotStore.updateAudience(users.map(::audienceUserSnapshot), count) }
+                        }
                     }
                 }
-                refreshAudience(store)
             }
         } catch (error: Throwable) {
             AtomicAudienceRuntimeRegistry.warning(
@@ -313,6 +287,7 @@ class AtomicAudienceView(
             )
             null
         }
+        if (onDemandAudienceList.value) requestAudienceListIfNeeded() else refreshAudience()
     }
 
     private fun updateLiveInfo(liveInfo: LiveInfo) {
@@ -334,19 +309,47 @@ class AtomicAudienceView(
         })
     }
 
-    override fun refreshAudience() = refreshAudience(audienceStore)
+    override fun refreshAudience() {
+        if (!onDemandAudienceList.value) audienceStore?.let { fetchAudienceList(it, null) }
+    }
 
-    private fun refreshAudience(store: LiveAudienceStore?) {
-        if (store == null) return
+    internal fun setAudienceListRequest(requestId: Long?) {
+        onDemandAudienceList.value = true
+        audienceListRequest = requestId
+        requestAudienceListIfNeeded()
+    }
+
+    private fun requestAudienceListIfNeeded() {
+        val store = audienceStore ?: return
+        val requestId = audienceListRequest ?: return
+        if (interactionStoresReleased || audienceFetchInFlight || startedAudienceListRequest == requestId) return
+        startedAudienceListRequest = requestId
+        fetchAudienceList(store, requestId)
+    }
+
+    private fun fetchAudienceList(store: LiveAudienceStore, requestId: Long?) {
+        if (audienceFetchInFlight) return
+        audienceFetchInFlight = true
+        fun finish(succeeded: Boolean) {
+            audienceFetchInFlight = false
+            if (interactionStoresReleased || audienceStore !== store) return
+            if (succeeded && requestId != null && audienceListRequest == requestId) {
+                val users = store.liveAudienceState.audienceList.value.map(::audienceUserSnapshot)
+                snapshotStore.audienceListResults.value = LiveAudienceListResult(requestId, users)
+            }
+            // SDK 成功回执只返回状态，下一次查询须等旧查询写完同一 Store。
+            if (onDemandAudienceList.value) requestAudienceListIfNeeded()
+        }
         try {
             store.fetchAudienceList(
                 object : CompletionHandler {
-                    override fun onSuccess() = Unit
+                    override fun onSuccess() = post { finish(true) }
 
                     override fun onFailure(code: Int, desc: String) {
                         AtomicAudienceRuntimeRegistry.warning(
                             "AtomicX 刷新在线观众失败，liveId=$liveId, code=$code, message=$desc",
                         )
+                        post { finish(false) }
                     }
                 },
             )
@@ -355,8 +358,12 @@ class AtomicAudienceView(
                 "AtomicX 刷新在线观众异常，liveId=$liveId",
                 error,
             )
+            finish(false)
         }
     }
+
+    private fun audienceUserSnapshot(user: LiveUserInfo) =
+        LiveAudienceUserSnapshot(user.userID, user.userName, user.avatarURL)
 
     override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) {
         val store = barrageStore
@@ -390,26 +397,21 @@ class AtomicAudienceView(
         }
     }
 
-    /** leaveChannel 是无回调调用；这里结束的是本地离房流程。 */
+    /** Android 只适配 AtomicX CompletionHandler；离房超时和队列放行由 common 状态机负责。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
-        if (joinRequested) {
-            joinRequested = false
-            try {
-                player.stopPlay()
-            } finally {
-                try {
-                    player.leaveChannel()
-                } finally {
-                    AndroidAtomicPlayback.releaseView(context)
-                }
-            }
-        }
-        onFinished(true, 0, "")
+        liveListStore.leaveLive(
+            object : CompletionHandler {
+                override fun onSuccess() = post { onFinished(true, 0, "") }
+
+                override fun onFailure(code: Int, desc: String) =
+                    post { onFinished(false, code, desc) }
+            },
+        )
     }
 
     /**
      * 弹幕、观众和点赞 Store 只服务已加入的当前房间。关播时先停掉这些流与监听，即使宿主退出动画尚未完成，
-     * 迟到回调也不会继续修改页面状态；播放器频道由离房流程单独退出。
+     * 迟到回调也不会继续修改页面状态；真正的共享 LiveListStore 仍由离房流程单独释放。
      */
     private fun releaseInteractionStores() {
         if (interactionStoresReleased) return
@@ -423,13 +425,12 @@ class AtomicAudienceView(
     }
 
     /**
-     * 终态和宿主退出共用同一清理入口，尽早停掉旧播放器及互动监听，阻止迟到事件修改页面快照。
+     * 终态和宿主退出共用同一清理入口。完整观看令牌仍由 [AtomicAudienceSession] 在真实离房回调后释放，
+     * 这里只尽早切断当前房间监听，防止错误页或退出动画期间的迟到事件继续修改页面快照。
      */
     private fun releaseRoomResources() {
-        if (interactionStoresReleased) return
+        liveListStore.removeLiveListListener(liveListListener)
         releaseInteractionStores()
-        stopObservingPlayer?.invoke()
-        stopObservingPlayer = null
         roomInfoController.release()
     }
 

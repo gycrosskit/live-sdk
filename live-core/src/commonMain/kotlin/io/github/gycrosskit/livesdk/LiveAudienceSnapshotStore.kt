@@ -24,6 +24,7 @@ internal class LiveAudienceSnapshotStore(
             host = emptyLiveAudienceHost(liveId),
         ),
     )
+    val audienceListResults = kotlinx.coroutines.flow.MutableStateFlow<LiveAudienceListResult?>(null)
 
     /** 读取已发布快照；后续回调通过 copy 更新，不会原地改写旧快照。 */
     fun snapshot() = snapshots.value
@@ -70,6 +71,14 @@ internal class LiveAudienceSnapshotStore(
 
     fun updateAudience(users: List<LiveAudienceUserSnapshot>, count: Int) {
         snapshots.value = snapshot().copy(audience = users.toList(), audienceCount = maxOf(count, users.size))
+    }
+
+    fun updateAudienceList(users: List<LiveAudienceUserSnapshot>) {
+        snapshots.value = snapshot().copy(audience = users.toList())
+    }
+
+    fun updateAudienceCount(count: Int) {
+        snapshots.value = snapshot().copy(audienceCount = count.coerceAtLeast(0))
     }
 
     /** SDK 累计列表独立去重，不能因 UI 的 200 条窗口淘汰而重放旧弹幕。 */

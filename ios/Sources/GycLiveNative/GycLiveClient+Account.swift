@@ -124,6 +124,7 @@ extension GycLiveClient {
                     switch result {
                     case .success:
                         self.preparedLiveIdentity = nil; self.ownsTencentRuntime = false
+                        self.resetAudienceAfterLogout()
                         callback.onSuccess()
                     case .failure(let error):
                         if !liveOwnsActualIdentity(prepared: owned, ownsRuntime: true, actualUser: self.actualTencentUser(), configuredSdkAppId: LoginStore.shared.sdkAppID) {

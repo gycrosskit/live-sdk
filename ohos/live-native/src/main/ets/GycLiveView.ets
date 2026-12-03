@@ -8,9 +8,9 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 interface Command {
-  generation?: number; liveId?: string; count?: number; message?: string; requestId?: string;
+  generation?: number; liveId?: string; count?: number; message?: string; requestId?: string | number;
   success?: boolean; accepted?: boolean; event?: KRAny; wideContent?: boolean;
-  userId?: string; followed?: boolean;
+  userId?: string; followed?: boolean; audienceDelta?: boolean; subscribed?: boolean; enabled?: boolean; audienceRequestId?: number;
 }
 interface Result { success: boolean; code?: number; message?: string; liveName?: string;
   notice?: string; ownerId?: string; ownerName?: string; ownerAvatarUrl?: string; userId?: string; }
@@ -170,10 +170,10 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
   private releasePictureInPictureSurface(surface: LivePictureInPictureSurface): void {
     if (this.pictureInPictureSurface !== surface) return;
     surface.completeLoad('');
-    surface.session.audienceRenderer?.stopPictureInPicture(surface.surfaceId);
     this.pictureInPictureSurface = null;
     this.pipPhase = 'idle';
     GycLiveClient.releasePictureInPicture(this);
+    surface.session.audienceRenderer?.stopPictureInPicture(surface.surfaceId);
   }
 
   private async enterPictureInPicture(wideContent: boolean): Promise<void> {
@@ -267,7 +267,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         if (surface.reportedActive) this.reportPictureInPicture(surface, false);
         this.releasePictureInPictureSurface(surface);
       }
-      // stop 失败仍保留 controller，后续会话清理须再结算，不能放行下一房间。
+      // stop 失败先保留 controller，交会话清理再结算；迟到回调按窗口身份隔离。
       this.notifyVisibility();
       throw error as Error;
     }
@@ -359,10 +359,12 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     try {
       if (controller) await this.stopPiPWindow(surface, controller);
     } finally {
-      controller?.off('stateChange');
       this.pipController = null;
-      if (surface.reportedActive) this.reportPictureInPicture(surface, false);
-      this.releasePictureInPictureSurface(surface);
+      try { controller?.off('stateChange'); }
+      finally {
+        if (surface.reportedActive) this.reportPictureInPicture(surface, false);
+        this.releasePictureInPictureSurface(surface);
+      }
     }
   }
   private emit(event: LiveNativeEvent): void { if (!this.destroyed) this.nativeCallback?.(event); }
@@ -388,12 +390,17 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     if (method === 'publish') {
       if (typeof value.generation === 'number' && value.generation >= this.publishedGeneration) {
         this.publishedGeneration = value.generation;
-        if (value.event) this.publicCallback?.(value.event);
+        if (value.event && this.publicCallback) {
+          this.publicCallback(value.event);
+          callback?.({ success: true });
+          return null;
+        }
       }
+      callback?.({ success: false });
       return null;
     }
     if (method === 'complete') {
-      const id = value.requestId || '';
+      const id = typeof value.requestId === 'string' ? value.requestId : '';
       const done = this.pending.get(id);
       this.pending.delete(id);
       if (done) { clearTimeout(done.timer); done.callback({ success: value.success === true, accepted: value.accepted === true, message: value.message || '' }); }
@@ -406,9 +413,12 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         !this.attached || !this.isForeground() || !GycLiveClient.isReady()) {
         callback?.({ success: false, message: 'Not ready' }); return null;
       }
+      if (value.audienceDelta !== undefined && typeof value.audienceDelta !== 'boolean') {
+        callback?.({ success: false, message: 'Invalid audience protocol' }); return null;
+      }
       const old = this.session;
       const session: NativeLiveSession = new NativeLiveSession(id, generation!, method === 'sdkPreview', event => this.emit(event),
-        () => this.stopPictureInPicture(session));
+        () => this.stopPictureInPicture(session), value.audienceDelta === true);
       this.session = session;
       if (old) GycLiveClient.leave(old).catch(() => {});
       GycLiveClient.enter(session).then(() => {
@@ -432,6 +442,14 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         GycLiveClient.leave(session).then(() => callback?.({ success: true }))
           .catch((error: Error) => callback?.({ success: false, code: -1, message: error.message }));
       } else if (method === 'sdkObserve') session.observe();
+      else if (method === 'sdkSetAudienceSubscribed') {
+        if (typeof value.subscribed !== 'boolean' || session.closed || session.preview ||
+          (value.audienceRequestId !== undefined && typeof value.audienceRequestId !== 'number')) {
+          callback?.({ success: false, message: 'Invalid audience subscription' }); return null;
+        }
+        const accepted = session.setAudienceSubscribed(value.subscribed, value.audienceRequestId ?? 0);
+        callback?.({ success: accepted });
+      }
       else if (method === 'sdkCheckFollow') {
         session.checkFollowed(value.userId || '').then(followed => callback?.({ success: true, followed }))
           .catch((error: Error) => callback?.({ success: false, message: error.message }));
@@ -448,6 +466,10 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
       } else callback?.({ success: false, message: 'Unsupported' });
       return null;
     }
+    if (method === 'setAudienceSubscribed' && (typeof value.enabled !== 'boolean' ||
+      typeof value.requestId !== 'number' || !Number.isSafeInteger(value.requestId))) {
+      callback?.({ success: false, message: 'Invalid audience subscription' }); return null;
+    }
     if (!this.nativeCallback) { callback?.({ success: false, accepted: false, message: 'Kotlin controller is not installed' }); return null; }
     if (this.pending.size >= 32) { callback?.({ success: false, accepted: false, message: 'Too many pending live commands' }); return null; }
     const id = `${++this.requestId}`;
@@ -460,7 +482,10 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         pending.callback({ success: false, accepted: false, message: 'Live command timed out' });
       }, 20000);
     }
-    this.nativeCallback({ type: 'command', method: method, requestId: id, message: value.message || '' });
+    if (method === 'setAudienceSubscribed') {
+      this.nativeCallback({ type: 'command', method: method, requestId: id,
+        enabled: value.enabled === true, audienceRequestId: value.requestId as number });
+    } else this.nativeCallback({ type: 'command', method: method, requestId: id, message: value.message || '' });
     return null;
   }
   onDestroy(): void {

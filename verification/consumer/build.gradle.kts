@@ -4,7 +4,7 @@ plugins {
  id("com.android.application") version "8.10.1"
 }
 val kuiklyRenderFrameworkDir = providers.gradleProperty("kuiklyRenderFrameworkDir").orNull
-val liveVersion = providers.gradleProperty("liveVersion").orElse("1.1.8").get()
+val liveVersion = providers.gradleProperty("liveVersion").orElse("1.1.9").get()
 val verifyOhos = providers.gradleProperty("verifyOhos").isPresent
 val verifyEmoji = verifyOhos || providers.gradleProperty("verifyEmoji").isPresent
 val verifyLocalSource = providers.gradleProperty("verifyLocalSource").isPresent
@@ -115,20 +115,18 @@ tasks.register("verifySingleSdk") {
   }
   println("Exact Live components: " + liveArtifacts.joinToString())
   check(deps.count { it.name == "atomicx-core" } == 1)
-  if (providers.gradleProperty("verifyTencentUpgrade").isPresent) {
+  if (providers.gradleProperty("verifyTencentVersions").isPresent) {
    val expected = mapOf(
-    "io.trtc.uikit:atomicx-core" to "5.3.6.22",
-    "com.tencent.imsdk:imsdk-plus" to "9.1.7834",
-    "com.tencent.liteav:LiteAVSDK_Professional" to "13.6.0.20747",
+    "io.trtc.uikit:atomicx-core" to "4.3.3.29",
+    "io.trtc.uikit:rtc_room_engine" to "4.3.3.29",
+    "com.tencent.imsdk:imsdk-plus" to "9.1.7818",
+    "com.tencent.liteav:LiteAVSDK_Professional" to "13.0.0.19676",
    )
    expected.forEach { (coordinate, version) ->
     val selected = deps.filter { "${it.group}:${it.name}" == coordinate }
     check(selected.size == 1 && selected.single().version == version) {
-     "Tencent upgrade requires $coordinate:$version; resolved $selected"
+     "Tencent SDK requires $coordinate:$version; resolved $selected"
     }
-   }
-   check(deps.none { it.group == "io.trtc.uikit" && it.name == "rtc_room_engine" }) {
-    "AtomicX 5.3 contains its own engine; the consumer must not retain rtc_room_engine"
    }
    println("Exact Tencent SDK components: " + deps.filter { "${it.group}:${it.name}" in expected })
   }
