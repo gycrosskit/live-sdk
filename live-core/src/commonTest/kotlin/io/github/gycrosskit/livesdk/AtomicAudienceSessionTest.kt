@@ -13,6 +13,61 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class AtomicAudienceSessionTest {
     @Test
+    fun `shared store stays reserved until a late leave success or failure has settled`() = runTest {
+        for (success in listOf(true, false)) {
+            val gate = ImmediateGate()
+            var leaveFinished: ((Boolean, Int, String) -> Unit)? = null
+            val current = AtomicAudienceSession(
+                liveId = "old-room",
+                messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+                events = RecordingEvents(),
+                join = {},
+                leave = { leaveFinished = it },
+                gate = gate,
+                scope = CoroutineScope(coroutineContext + SupervisorJob()),
+                awaitStoreCallbackAfterTimeout = true,
+            )
+            current.joined()
+            current.release()
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS)
+            runCurrent()
+            assertEquals(0, gate.releaseCount, "The next room must not join while the old SDK callback can mutate the Store")
+
+            val result = requireNotNull(leaveFinished)
+            result(success, if (success) 0 else -1, "")
+            result(success, if (success) 0 else -1, "")
+            assertEquals(1, gate.releaseCount)
+        }
+    }
+
+    @Test
+    fun `timed out shared store join is settled before scheduling leave`() = runTest {
+        val gate = ImmediateGate()
+        val events = RecordingEvents()
+        var leaveCount = 0
+        val old = AtomicAudienceSession(
+            liveId = "old-room",
+            messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+            events = events,
+            join = {},
+            leave = { finished -> leaveCount++; finished(true, 0, "") },
+            gate = gate,
+            scope = CoroutineScope(coroutineContext + SupervisorJob()),
+            awaitStoreCallbackAfterTimeout = true,
+        )
+        advanceTimeBy(ATOMIC_JOIN_TIMEOUT_MILLIS)
+        runCurrent()
+        assertEquals(1, events.joinFailed)
+        assertEquals(0, leaveCount)
+        assertEquals(0, gate.releaseCount)
+
+        old.joined { error("A timed out room cannot update the page") }
+        assertEquals(0, events.joinSucceeded)
+        assertEquals(1, leaveCount)
+        assertEquals(1, gate.releaseCount)
+    }
+
+    @Test
     fun `terminal callback during join still times out and releases the gate`() = runTest {
         for (ended in listOf(true, false)) {
             val gate = ImmediateGate()

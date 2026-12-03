@@ -4,21 +4,27 @@ package io.github.gycrosskit.livesdk
 
 import com.tencent.kuikly.compose.coroutines.internal.KuiklyContextScheduler
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Renderer 只传输；公共观看状态仍在 Main，ArkTS 只持有原生 Store/View。 */
 internal class KuiklyNativeLiveController(
     private val pagerId: String,
     private val likeReporter: LiveLikeReporter,
-    private val call: (String, JSONObject, ((JSONObject) -> Unit)?) -> Unit,
+    private val call: (String, String, ((JSONObject) -> Unit)?) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var room: KuiklyLiveRoom? = null
+    private val audienceRequest = MutableStateFlow<Long?>(null)
+    private val audienceListResults = MutableStateFlow<LiveAudienceListResult?>(null)
     private var ready = false
     private var visible = false
     private var explicitRelease = false
@@ -38,13 +44,13 @@ internal class KuiklyNativeLiveController(
             "configuration" -> {
                 try {
                     val next = KuiklyLiveRoom.parse(event.optString("room"))
-                    if (room?.matchesSession(next) != true) stop()
+                    if (room?.matchesSession(next) != true) { audienceRequest.value = null; stop() }
                     room = next
                     explicitRelease = false
                 } catch (_: Exception) {
                     room = null
                     stop()
-                    publish(JSONObject(liveEventJson("joinFailed", -1, "Invalid room configuration")))
+                    publish(liveEventFields("joinFailed", -1, "Invalid room configuration"))
                     return
                 }
                 ready = event.optBoolean("ready")
@@ -60,7 +66,7 @@ internal class KuiklyNativeLiveController(
                     "pictureInPictureChanged" -> observer?.pictureInPictureChanged(event.optBoolean("enabled"))
                     "ended" -> observer?.liveEnded()
                     "kickedOut" -> observer?.kickedOut()
-                    "playbackError" -> publish(JSONObject(liveEventJson("playbackError", event.optInt("code", -1), event.optString("message"))))
+                    "playbackError" -> publish(liveEventFields("playbackError", event.optInt("code", -1), event.optString("message")))
                     "messages" -> {
                         val list = event.optJSONArray("messages") ?: return
                         observer?.messages((0 until list.length()).mapNotNull { index ->
@@ -77,12 +83,19 @@ internal class KuiklyNativeLiveController(
                             event.optBoolean("joined"), event.optDouble("timestampSeconds"),
                         )
                     }
+                    "audienceCount" -> observer?.audienceCount(event.optInt("count"))
                     "audience" -> {
                         val list = event.optJSONArray("audience") ?: return
-                        observer?.audience((0 until list.length()).mapNotNull { index ->
+                        val users = (0 until list.length()).mapNotNull { index ->
                             val item = list.optJSONObject(index) ?: return@mapNotNull null
                             LiveAudienceUserSnapshot(item.optString("id"), item.optString("name"), item.optString("avatarUrl"))
-                        }, event.optInt("count"))
+                        }
+                        if (room?.deltaAudienceEvents == true) {
+                            val requestId = event.optLong("audienceRequestId")
+                            if (requestId > 0 && audienceRequest.value == requestId) {
+                                audienceListResults.value = LiveAudienceListResult(requestId, users)
+                            }
+                        } else observer?.audience(users, event.optInt("count"))
                     }
                     "likes" -> observer?.likes(event.optInt("count"))
                     "messageDisabled" -> observer?.messageDisabled(event.optBoolean("disabled"))
@@ -112,7 +125,7 @@ internal class KuiklyNativeLiveController(
                         previewCallback = null
                         native("sdkStopPreview", token)
                     }
-                }, { state -> publish(JSONObject().put("type", "previewState").put("state", state.name)) }, AtomicAudienceLivePreviewStartGate)
+                }, { state -> publish(mapOf("type" to "previewState", "state" to state.name), token) }, AtomicAudienceLivePreviewStartGate)
             }
             preview?.setActive(true)
             preview?.setLifecycleStarted(true)
@@ -122,7 +135,7 @@ internal class KuiklyNativeLiveController(
                 override var currentUserId: String = ""
                 override fun join(liveId: String, observer: LiveAudiencePlatformObserver) {
                     this@KuiklyNativeLiveController.observer = observer
-                    native("sdkJoin", token, { put("liveId", liveId) }) { result ->
+                    native("sdkJoin", token, { put("liveId", liveId); put("audienceDelta", request.deltaAudienceEvents) }) { result ->
                         // join 回调仍须交公共状态机结算；released 的旧实例不能更新当前快照。
                         if (result.optBoolean("success")) {
                             currentUserId = result.optString("userId")
@@ -130,7 +143,12 @@ internal class KuiklyNativeLiveController(
                                 LiveAudienceUserSnapshot(result.optString("ownerId"), result.optString("ownerName"), result.optString("ownerAvatarUrl")),
                                 false, false, false, 0L)
                             observer.joined(host, result.optString("notice").ifBlank { host.roomName })
-                            if (token == generation) native("sdkObserve", token)
+                            if (token == generation) {
+                                native("sdkObserve", token)
+                                if (request.deltaAudienceEvents && audienceRequest.value != null) {
+                                    sendAudienceListRequest(token)
+                                }
+                            }
                         } else observer.joinFailed(result.optInt("code", -1), result.optString("message"))
                     }
                 }
@@ -159,12 +177,15 @@ internal class KuiklyNativeLiveController(
                         callback(if (it.optBoolean("success")) LiveFollowResult.Success(it.optLong("fansCount")) else LiveFollowResult.Failure(it.optString("message")))
                     }
                 }
-            }, kuiklyLiveCallbacks { if (token == generation) publish(JSONObject(it)) }, likeReporter)
+            }, kuiklyLiveCallbacks { publish(it, token) }, likeReporter)
             audience = session
             snapshots = scope.launch {
-                session.snapshots.collectKuiklyAudienceEvents(request.lightweightAudienceEvents,
-                    emitSnapshot = { if (token == generation) publish(it.toKuiklySnapshotEventJson()) },
-                    emitLike = { if (token == generation) publish(it.kuiklyLikeEffectJson()) })
+                session.snapshots.collectKuiklyAudienceEvents(request, audienceRequest, audienceListResults,
+                    emitSnapshot = { snapshot ->
+                        publishDisplay(token, { snapshot.toKuiklySnapshotEventJson() })
+                    },
+                    emitLike = { sequence -> publishDisplay(token, sequence::kuiklyLikeEffectJson) },
+                    emitDelta = { publishDisplay(token, it::json, awaitDelivery = true) })
             }
         }
     }
@@ -178,14 +199,29 @@ internal class KuiklyNativeLiveController(
             "release" -> { explicitRelease = true; stop() }
             "like" -> audience?.like()
             "refreshAudience" -> audience?.refreshAudience()
+            "setAudienceSubscribed" -> if (room?.deltaAudienceEvents == true) {
+                audienceRequest.value = event.optLong("audienceRequestId").takeIf {
+                    event.opt("enabled") == true && it > 0
+                }
+                sendAudienceListRequest(generation)
+            }
             "sendBarrage" -> audience?.sendBarrage(event.optString("message")) { ok, message -> complete(ok, message) } ?: complete(false, "Not ready")
             "toggleFollow" -> audience?.toggleFollow()
             "enterPictureInPicture" -> complete(false, "Picture in picture requires a native video node")
         }
     }
 
+    private fun sendAudienceListRequest(token: Long) {
+        val requestId = audienceRequest.value ?: 0
+        native("sdkSetAudienceSubscribed", token, {
+            put("subscribed", requestId > 0)
+            put("audienceRequestId", requestId)
+        })
+    }
+
     private fun stop() {
         generation++
+        audienceListResults.value = null
         snapshots?.cancel(); snapshots = null
         preview?.release(); preview = null
         audience?.release(); audience = null
@@ -196,16 +232,41 @@ internal class KuiklyNativeLiveController(
         if (!disposed) { disposed = true; stop(); scope.cancel() }
     } }
 
-    private fun publish(event: JSONObject) = native("publish", generation, { put("event", event) })
+    private fun publish(fields: Map<String, Any>, token: Long = generation) {
+        if (disposed || token != generation) return
+        scope.launch {
+            val payload = withContext(liveNotificationEncoder) { publishPayload(token, kuiklyJsonObject(fields)) }
+            if (token == generation) sendNative("publish", { payload })
+        }
+    }
+
+    private suspend fun publishDisplay(token: Long, event: () -> JSONObject, awaitDelivery: Boolean = false): Boolean {
+        val payload = withContext(liveDisplayEncoder) { publishPayload(token, event()) }
+        if (token != generation) return false
+        if (!awaitDelivery) {
+            sendNative("publish", { payload })
+            return true
+        }
+        val delivered = CompletableDeferred<Boolean>()
+        sendNative("publish", { payload }) { delivered.complete(it.optBoolean("success")) }
+        return withTimeoutOrNull(1_000) { delivered.await() } == true && token == generation
+    }
+
+    private fun publishPayload(token: Long, event: JSONObject): String =
+        JSONObject().put("generation", token).put("event", event).toString()
 
     private fun native(method: String, token: Long, configure: JSONObject.() -> Unit = {}, callback: ((JSONObject) -> Unit)? = null) {
         val params = JSONObject().put("generation", token).apply(configure)
+        sendNative(method, params::toString, callback)
+    }
+
+    private fun sendNative(method: String, payload: () -> String, callback: ((JSONObject) -> Unit)? = null) {
         // shortcut: Kuikly 2.28 的 Renderer scheduler 为 internal；升级时核对线程与取消语义。
         KuiklyContextScheduler.runOnKuiklyThread(pagerId) { cancelled ->
             if (cancelled) {
                 callback?.let { done -> CoroutineScope(Dispatchers.Main.immediate).launch { done(JSONObject().put("success", false).put("message", "Page released")) } }
             } else try {
-                call(method, params, callback?.let { done -> { result ->
+                call(method, payload(), callback?.let { done -> { result ->
                     // 本地离房命令的返回在页面销毁后仍须结算公共会话令牌。
                     CoroutineScope(Dispatchers.Main.immediate).launch { done(result) }
                     Unit

@@ -22,7 +22,7 @@ public final class GycLiveView: GycLiveRendererView {
     }
 
     private func installControllerFactory() {
-        controllerFactory = { [weak self] onEvent in
+        eventFieldsControllerFactory = { [weak self] onEvent in
             let adapter = LiveKuiklyRendererController(onEvent: onEvent)
             if let reporter = self?.likeReporter { adapter.controller.likeReporter = reporter }
             self?.adapter = adapter
@@ -33,7 +33,9 @@ public final class GycLiveView: GycLiveRendererView {
 
 private final class LiveKuiklyRendererController: GycLiveRendererController {
     let controller: IosKuiklyLiveController
-    init(onEvent: @escaping (String) -> Void) { controller = IosKuiklyLiveController(onEvent: onEvent) }
+    init(onEvent: @escaping ([String: Any]) -> Void) {
+        controller = IosKuiklyLiveController.companion.withEventFields(onFields: onEvent)
+    }
     var view: UIView { controller.view }
     func configure(value: String) { controller.configure(value: value) }
     func setVisible(value: Bool) { controller.setVisible(value: value) }

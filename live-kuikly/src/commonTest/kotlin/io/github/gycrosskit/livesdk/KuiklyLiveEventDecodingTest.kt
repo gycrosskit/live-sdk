@@ -84,7 +84,7 @@ class KuiklyLiveEventDecodingTest {
             onCurrentUserMessageDisabled = { calls += "disabled:$it" },
             onPictureInPictureChanged = { calls += "pip:$it" },
         )
-        val encoded = kuiklyLiveCallbacks { json -> assertTrue(JSONObject(json).dispatchLivePlaybackEvent(callbacks)) }
+        val encoded = kuiklyLiveCallbacks { fields -> assertTrue(kuiklyJsonObject(fields).dispatchLivePlaybackEvent(callbacks)) }
         encoded.onJoinStarted()
         encoded.onJoinSucceeded()
         encoded.onJoinFailed(42, "failure")

@@ -11,9 +11,12 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Duration
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -158,7 +161,7 @@ class KuiklyLiveLifecycleTest {
             @Suppress("UNCHECKED_CAST")
             events += it as Map<String, Any>
         }
-        val view = GycLiveView(activity.get())
+        val view = GycLiveView(activity.get(), Dispatchers.Main.immediate)
         view.setProp("room", "{\"liveId\":\"test-room\"}")
         AndroidLiveSdkRuntime.updateSessionReady(true)
         try {
@@ -259,7 +262,36 @@ class KuiklyLiveLifecycleTest {
         assertEquals(3, events.count { it["type"] == "snapshot" })
     }
 
-    private fun withHost(block: (FrameLayout, GycLiveView, LifecycleRegistry) -> Unit) {
+    @Test fun detachingWhileEncodingADeltaPreventsDeliveryToANewRoom() {
+        val pending = ArrayDeque<Runnable>()
+        val encoder = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { pending.addLast(block) }
+        }
+        withHost(encoder) { parent, view, _ ->
+            val events = mutableListOf<String>()
+            view.setProp("liveEvent", { value: Any? -> events += (value as Map<*, *>)["type"].toString() })
+            view.setProp("room", """{"liveId":"old","audienceDeltaProtocol":"delta-v1"}""")
+            parent.addView(view)
+            idleMain()
+            assertEquals(listOf("joinSucceeded"), events)
+            assertEquals(1, pending.size)
+
+            parent.removeView(view)
+            view.setProp("room", """{"liveId":"new","audienceDeltaProtocol":"delta-v1"}""")
+            parent.addView(view)
+            idleMain()
+            while (pending.isNotEmpty()) {
+                pending.removeFirst().run()
+                idleMain()
+            }
+            assertEquals(listOf("joinSucceeded", "joinSucceeded", "snapshot", "audienceCount", "messageBatch"), events)
+        }
+    }
+
+    private fun withHost(
+        encoder: CoroutineDispatcher = Dispatchers.Main.immediate,
+        block: (FrameLayout, GycLiveView, LifecycleRegistry) -> Unit,
+    ) {
         val activity = Robolectric.buildActivity(Activity::class.java).setup()
         val parent = FrameLayout(activity.get())
         val owner = object : LifecycleOwner {
@@ -267,7 +299,7 @@ class KuiklyLiveLifecycleTest {
         }
         parent.setViewTreeLifecycleOwner(owner)
         activity.get().setContentView(parent)
-        val view = GycLiveView(activity.get())
+        val view = GycLiveView(activity.get(), encoder)
         ShadowLivePreviewSession.created.clear()
         ShadowLiveAudienceSession.created.clear()
         AndroidLiveSdkRuntime.updateSessionReady(true)
@@ -310,6 +342,8 @@ class ShadowLiveAudienceSession {
     }
     @Implementation fun getView(): View = view
     @Implementation fun getSnapshots(): StateFlow<LiveAudienceContentSnapshot> = state
+    @Implementation fun getAudienceListResults(): StateFlow<LiveAudienceListResult?> = MutableStateFlow(null)
+    @Implementation fun setAudienceListRequest(requestId: Long?) = Unit
     @Implementation fun release() { released = true }
 
     companion object {

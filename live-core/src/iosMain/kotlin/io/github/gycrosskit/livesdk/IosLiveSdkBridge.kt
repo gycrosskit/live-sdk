@@ -52,6 +52,17 @@ interface IosLiveLongCallback {
     fun onFailure(code: Int, message: String)
 }
 
+/** 可选的 iOS 原生人数事件，既有 Bridge 仍可交付完整名单。 */
+interface IosAudienceCountObserver {
+    fun onAudienceCountChanged(count: Int)
+}
+
+/** 按需名单能力随候选 CocoaPods 实现提供，旧宿主的 Bridge 可继续沿用原合同。 */
+interface IosLiveAudienceSubscriptionBridge {
+    fun setAudienceListSubscribed(subscribed: Boolean)
+    fun resetAudienceListSubscription()
+}
+
 /** Swift 播放器把官方 SDK 事件转换为 live-sdk 已定义的稳定语义。 */
 interface IosAudiencePlayerObserver {
     /** SDK 已确认进房，之后互动资源才可使用。 */

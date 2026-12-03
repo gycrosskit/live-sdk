@@ -28,7 +28,7 @@ internal interface AtomicAudienceSessionEvents {
  *
  * 它统一处理共享 Store 排队、进离房超时、关播、迟到回调、宿主提前释放和令牌幂等释放。平台层只实现
  * [join] 与 [leave]，并在 SDK 回调到达时调用 `joined`、`joinFailed`、`liveEnded` 等入口。
- * `AtomicPlayer.leaveChannel()` 正常返回后，平台完成本地清理并通知队列放行。
+ * 平台确认离房和本地清理完成后，通知队列放行。
  */
 internal class AtomicAudienceSession(
     private val liveId: String,
@@ -38,6 +38,7 @@ internal class AtomicAudienceSession(
     private val leave: (onFinished: (succeeded: Boolean, code: Int, message: String) -> Unit) -> Unit,
     private val gate: AtomicAudienceSessionGate = AtomicAudienceSessionCoordinator,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val awaitStoreCallbackAfterTimeout: Boolean = false,
 ) {
     private enum class State { WAITING, JOINING, JOINED, ENDED, LEAVING, RELEASED }
 
@@ -173,10 +174,12 @@ internal class AtomicAudienceSession(
         AtomicAudienceRuntimeRegistry.info("开始清理 AtomicX 观看会话，liveId=$liveId")
         leaveTimeoutJob = scope.launch {
             delay(ATOMIC_LEAVE_TIMEOUT_MILLIS)
-            AtomicAudienceRuntimeRegistry.warning(
-                "AtomicX 离房超时，强制放行观看会话队列，liveId=$liveId",
-            )
-            releaseToken()
+            if (awaitStoreCallbackAfterTimeout) {
+                AtomicAudienceRuntimeRegistry.warning("AtomicX 离房超时，继续等待 SDK 结算共享 Store，liveId=$liveId")
+            } else {
+                AtomicAudienceRuntimeRegistry.warning("AtomicX 离房超时，强制放行观看会话队列，liveId=$liveId")
+                releaseToken()
+            }
         }
         try {
             leave { succeeded, code, message ->
@@ -211,14 +214,17 @@ internal class AtomicAudienceSession(
     private fun joinTimedOut() {
         // 关播/不可用事件会先进入 ENDED，但在途 join 仍必须在期限内完成清理。
         if ((state != State.JOINING && state != State.ENDED) || joinCompleted) return
-        AtomicAudienceRuntimeRegistry.warning("AtomicX 进房超时，开始强制离房，liveId=$liveId")
+        AtomicAudienceRuntimeRegistry.warning("AtomicX 进房超时，liveId=$liveId")
         if (!releaseRequested && !terminalEventDelivered) {
             terminalEventDelivered = true
             events.onJoinFailed(ERROR_ATOMIC_JOIN_TIMEOUT, messages.joinTimeout)
         }
-        joinCompleted = true
         state = State.ENDED
-        startLeave()
+        // 旧 SDK 的 join 回执也会先更新共享房间。仍由旧回执开始离房，避免它在离房结算后写入新会话。
+        if (!awaitStoreCallbackAfterTimeout) {
+            joinCompleted = true
+            startLeave()
+        }
     }
 
     private fun releaseToken() {

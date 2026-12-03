@@ -1,5 +1,13 @@
 # 更新记录
 
+## 1.1.9（Maven / iOS Git Pod / OHPM）
+
+- Android、iOS 完整看播与静音预览恢复 `LiveCoreView` 及升级前的腾讯 SDK。鸿蒙沿用 1.1.8 的腾讯依赖和混流画中画收尾逻辑。
+- 宿主显式启用 `audienceDeltaProtocol=delta-v1` 后，顶部人数独立更新，观众名单每次打开只查询一次。弹幕与成员提示按有界增量批次发送，进入新会话或积压溢出时替换消息窗口。
+- Android 等待真实退房回执后才移交共享 Store，明确失败的回执同样放行。iOS 保留有界退房等待，迟到的应用回调按会话隔离。
+- Kuikly 展示事件在后台串行构建与编码。iOS 直接向 Renderer 交付字典，保留旧字符串入口。
+- 保留轻量点赞、互动合批和旧快照协议。
+
 ## 1.1.8（Maven / iOS Git Pod / OHPM）
 
 - Android 和 iOS 完整观看与静音预览改用 `AtomicPlayer + AtomicLiveView`，与鸿蒙播放器接入对齐。

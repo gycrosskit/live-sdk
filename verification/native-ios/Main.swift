@@ -3,7 +3,7 @@ import UIKit
 
 /// 纯 UIKit 消费工程：不链接 Shared/KMP/Kuikly，所有公开签名均由实际 Pod 模块消费。
 final class NativeCallbacks: GycLiveOperationCallback, GycLiveBooleanCallback, GycLiveLongCallback,
-    GycLivePreviewObserver, GycLiveImObserver, GycAudiencePlayerObserver {
+    GycLivePreviewObserver, GycLiveImObserver, GycAudiencePlayerObserver, GycAudienceCountObserver {
     func onSuccess() {}
     func onSuccess(value: Bool) {}
     func onSuccess(value: Int64) {}
@@ -26,6 +26,7 @@ final class NativeCallbacks: GycLiveOperationCallback, GycLiveBooleanCallback, G
     func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String,
                            senderName: String, senderAvatarUrl: String, content: String) {}
     func onLikesReceived(count: Int32) {}
+    func onAudienceCountChanged(count: Int32) {}
     func onAudienceChanged(userIds: [String], userNames: [String], userAvatarUrls: [String], count: Int32) {}
     func onMemberChanged(joined: Bool, userId: String, userName: String,
                          userAvatarUrl: String, timestampSeconds: Double) {}
@@ -61,13 +62,17 @@ final class NativeConsumerApp: UIResponder, UIApplicationDelegate {
         client.releasePreviewView(view: preview)
         client.stopPreview()
         client.connectLiveIm(groupIds: ["consumer-room"], observer: callbacks)
+        client.resetAudienceListSubscription()
+        client.setAudienceListSubscribed(false)
         let audience = client.makeAudienceView(liveId: "consumer-room", observer: callbacks)
         client.sendBarrage(message: "consumer", callback: callbacks)
         client.sendLike(count: 1, callback: callbacks)
         client.checkFollowed(userId: "owner", callback: callbacks)
         client.updateFollow(userId: "owner", followed: true, callback: callbacks)
         client.fetchFans(userId: "owner", callback: callbacks)
+        client.setAudienceListSubscribed(true)
         client.refreshAudience()
+        client.setAudienceListSubscribed(false)
         _ = client.enterPictureInPicture(wideContent: false)
         _ = client.enableBackgroundPictureInPicture(wideContent: true) { _ in }
         client.disableBackgroundPictureInPicture()

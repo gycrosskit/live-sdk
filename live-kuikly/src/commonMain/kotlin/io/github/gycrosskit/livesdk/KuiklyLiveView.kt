@@ -28,7 +28,7 @@ class KuiklyLiveView : DeclarativeBaseView<KuiklyLiveAttr, KuiklyLiveEvent>() {
             val controller = this@KuiklyLiveView.nativeController ?: KuiklyNativeLiveController(this@KuiklyLiveView.pagerId, likeReporter) { method, params, callback ->
                 val target = this@KuiklyLiveView.renderView
                 if (target == null) callback?.invoke(JSONObject().put("success", false).put("message", "View released"))
-                else target.callMethod(method, params.toString(), callback?.let { done -> { done(it as? JSONObject ?: JSONObject()) } })
+                else target.callMethod(method, params, callback?.let { done -> { done(it as? JSONObject ?: JSONObject()) } })
             }.also { this@KuiklyLiveView.nativeController = it }
             controller.event(event)
         }
@@ -62,6 +62,14 @@ class KuiklyLiveView : DeclarativeBaseView<KuiklyLiveAttr, KuiklyLiveEvent>() {
     fun toggleFollow() = command("toggleFollow")
     /** 请求刷新当前观看会话的在线观众快照。 */
     fun refreshAudience() = command("refreshAudience")
+
+    /** 打开时查询一次名单，关闭时撤销本次结果。每次打开使用新的正数 requestId。 */
+    fun setAudienceSubscribed(enabled: Boolean, requestId: Long) {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("setAudienceSubscribed",
+                JSONObject().put("enabled", enabled).put("requestId", requestId).toString())
+        }
+    }
     /** 异步回报平台是否接受请求；accepted 不能证明系统浮窗可见。 */
     fun enterPictureInPicture(wideContent: Boolean, callback: (accepted: Boolean) -> Unit) {
         performTaskWhenRenderViewDidLoad {
@@ -123,16 +131,21 @@ class KuiklyLiveEvent : Event() {
  */
 fun ViewContainer<*, *>.LiveVideo(init: KuiklyLiveView.() -> Unit) = addChild(KuiklyLiveView(), init)
 
-internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventMap(): Map<String, Any> =
-    encodeKuiklySnapshotEvent(objectOf = { it }, arrayOf = { it })
+internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventMap(delta: Boolean = false): Map<String, Any> =
+    encodeKuiklySnapshotEvent(delta, objectOf = { it }, arrayOf = { it })
 
-internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventJson(): JSONObject = encodeKuiklySnapshotEvent(
-    objectOf = { fields -> JSONObject().apply { fields.forEach { (key, value) -> put(key, value) } } },
-    arrayOf = { items -> JSONArray().apply { items.forEach { put(it) } } },
-)
+internal fun LiveAudienceContentSnapshot.toKuiklySnapshotEventJson(delta: Boolean = false): JSONObject =
+    encodeKuiklySnapshotEvent(delta, ::kuiklyJsonObject, ::kuiklyJsonArray)
+
+internal fun kuiklyJsonObject(fields: Map<String, Any>): JSONObject =
+    JSONObject().apply { fields.forEach { (key, value) -> put(key, value) } }
+
+internal fun kuiklyJsonArray(items: List<JSONObject>): JSONArray =
+    JSONArray().apply { items.forEach { put(it) } }
 
 /** 三端共用字段映射；只在需要 JSON 的原生边界创建 JSON 容器。 */
 private inline fun <T : Any> LiveAudienceContentSnapshot.encodeKuiklySnapshotEvent(
+    delta: Boolean,
     objectOf: (Map<String, Any>) -> T,
     arrayOf: (List<T>) -> Any,
 ): T {
@@ -145,31 +158,37 @@ private inline fun <T : Any> LiveAudienceContentSnapshot.encodeKuiklySnapshotEve
         put("fansCount", host.fansCount)
         host.owner?.let { put("owner", objectOf(it.toKuiklyUserFields())) }
     }
-    val snapshot = objectOf(mapOf(
-        "introduction" to introduction,
-        "interactionReady" to interactionReady,
-        "loading" to loading,
-        "pictureInPicture" to pictureInPicture,
-        "likeEffectSequence" to likeEffectSequence,
-        "audienceCount" to audienceCount,
-        "host" to objectOf(hostFields),
-        "audience" to arrayOf(audience.map { objectOf(it.toKuiklyUserFields()) }),
-        "messages" to arrayOf(messages.map { item ->
-            objectOf(mapOf(
-                "sequence" to item.sequence,
-                "timestampSeconds" to item.timestampSeconds,
-                "senderId" to item.senderId,
-                "senderName" to item.senderName,
-                "senderAvatarUrl" to item.senderAvatarUrl,
-                "content" to item.content,
-                "businessId" to item.businessId,
-                "data" to item.data,
-                "kind" to item.kind.name,
-            ))
-        }),
-    ))
-    return objectOf(mapOf("type" to "snapshot", "snapshot" to snapshot))
+    val snapshot = objectOf(buildMap {
+        put("introduction", introduction)
+        put("interactionReady", interactionReady)
+        put("loading", loading)
+        put("pictureInPicture", pictureInPicture)
+        put("likeEffectSequence", likeEffectSequence)
+        put("audienceCount", audienceCount)
+        put("host", objectOf(hostFields))
+        if (!delta) {
+            put("audience", arrayOf(audience.map { objectOf(it.toKuiklyUserFields()) }))
+            put("messages", arrayOf(messages.map { objectOf(it.toKuiklyMessageFields()) }))
+        }
+    })
+    return objectOf(buildMap {
+        put("type", "snapshot")
+        put("snapshot", snapshot)
+        if (delta) put("delta", true)
+    })
 }
 
-private fun LiveAudienceUserSnapshot.toKuiklyUserFields(): Map<String, Any> =
+internal fun LiveAudienceUserSnapshot.toKuiklyUserFields(): Map<String, Any> =
     mapOf("id" to id, "name" to name, "avatarUrl" to avatarUrl)
+
+internal fun LiveAudienceMessageSnapshot.toKuiklyMessageFields(): Map<String, Any> = mapOf(
+    "sequence" to sequence,
+    "timestampSeconds" to timestampSeconds,
+    "senderId" to senderId,
+    "senderName" to senderName,
+    "senderAvatarUrl" to senderAvatarUrl,
+    "content" to content,
+    "businessId" to businessId,
+    "data" to data,
+    "kind" to kind.name,
+)

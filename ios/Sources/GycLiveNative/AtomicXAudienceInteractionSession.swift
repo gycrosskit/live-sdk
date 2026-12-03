@@ -34,6 +34,13 @@ final class AtomicXAudienceInteractionSession {
     private var audienceUsers: [LiveUserInfo] = []
     /// SDK 报告的观众总数，可能大于分页列表长度。
     private var audienceCount: UInt = 0
+    /// nil 保持旧协议；显式偏好跨 reset/bind 保留，允许宿主在进房前关闭名单。
+    private var audienceListSubscribed: Bool?
+    private var audienceListCancellable: AnyCancellable?
+    private var audienceListRequestGeneration = 0
+    private var audienceListFetchSerial = 0
+    private var audienceListFetchInFlight = false
+    private var audienceListFetchPending = false
     /// SDK 发布的是累计列表；只把本次新增项跨 K/N Bridge 发送给 shared。
     private var deliveredBarrageIdentities = Set<BarrageIdentity>()
 
@@ -90,16 +97,7 @@ final class AtomicXAudienceInteractionSession {
 
         let audienceStore = LiveAudienceStore.create(liveID: liveID)
         self.audienceStore = audienceStore
-        audienceStore.state.subscribe(
-            StatePublisherSelector(keyPath: \AtomicXCore.LiveAudienceState.audienceList)
-        )
-        .receive(on: RunLoop.main)
-        .sink { [weak self] users in
-            guard let self, self.activeLiveID == liveID, self.generation == generation else { return }
-            self.audienceUsers = users
-            self.notifyAudienceChanged()
-        }
-        .store(in: &cancellables)
+        subscribeLegacyAudienceList()
         audienceStore.state.subscribe(
             StatePublisherSelector(keyPath: \AtomicXCore.LiveAudienceState.audienceCount)
         )
@@ -107,7 +105,11 @@ final class AtomicXAudienceInteractionSession {
         .sink { [weak self] count in
             guard let self, self.activeLiveID == liveID, self.generation == generation else { return }
             self.audienceCount = count
-            self.notifyAudienceChanged()
+            if self.audienceListSubscribed == nil {
+                self.notifyAudienceChanged()
+            } else {
+                self.notifyAudienceCountChanged()
+            }
         }
         .store(in: &cancellables)
         audienceStore.liveAudienceEventPublisher
@@ -133,7 +135,8 @@ final class AtomicXAudienceInteractionSession {
                 }
             }
             .store(in: &cancellables)
-        audienceStore.fetchAudienceList(completion: nil)
+        if audienceListSubscribed == true { requestAudienceList() }
+        else { refreshAudience() }
 
         observer.onInteractionReady()
     }
@@ -182,10 +185,86 @@ final class AtomicXAudienceInteractionSession {
         }
     }
 
-    /// 请求当前 AudienceStore 刷新分页观众列表；无活动会话时保持空操作。
+    /// true 仅为本次打开查询一次；关闭使在途结果失效，人数和成员事件仍继续。
+    @MainActor
+    func setAudienceListSubscribed(_ subscribed: Bool) {
+        guard audienceListSubscribed != subscribed else { return }
+        audienceListSubscribed = subscribed
+        audienceListCancellable = nil
+        audienceListRequestGeneration += 1
+        audienceListFetchPending = false
+        notifyAudienceCountChanged()
+        if audienceListSubscribed == true { requestAudienceList() }
+    }
+
+    @MainActor
+    func resetAudienceListSubscription() {
+        guard audienceListSubscribed != nil else { return }
+        audienceListSubscribed = nil
+        audienceListRequestGeneration += 1
+        audienceListFetchPending = false
+        subscribeLegacyAudienceList()
+        refreshAudience()
+    }
+
+    /// 旧协议保持显式刷新；按需模式由打开触发，避免同次打开又重复刷新。
     @MainActor
     func refreshAudience() {
-        audienceStore?.fetchAudienceList(completion: nil)
+        guard audienceListSubscribed == nil else { return }
+        requestAudienceList()
+    }
+
+    @MainActor
+    private func requestAudienceList() {
+        guard audienceListSubscribed != false, audienceStore != nil else { return }
+        audienceListRequestGeneration += 1
+        audienceListFetchPending = true
+        startAudienceListFetch()
+    }
+
+    @MainActor
+    private func subscribeLegacyAudienceList() {
+        guard audienceListSubscribed == nil, audienceListCancellable == nil,
+              let audienceStore, let liveID = activeLiveID else { return }
+        let generation = self.generation
+        audienceListCancellable = audienceStore.state.subscribe(
+            StatePublisherSelector(keyPath: \AtomicXCore.LiveAudienceState.audienceList)
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] users in
+            guard let self, self.activeLiveID == liveID, self.generation == generation,
+                  self.audienceListSubscribed == nil else { return }
+            self.audienceUsers = users
+            self.notifyAudienceChanged()
+        }
+    }
+
+    @MainActor
+    private func startAudienceListFetch() {
+        guard !audienceListFetchInFlight, audienceListFetchPending,
+              let store = audienceStore, let liveID = activeLiveID else { return }
+        audienceListFetchPending = false
+        audienceListFetchInFlight = true
+        audienceListFetchSerial += 1
+        let serial = audienceListFetchSerial
+        let generation = self.generation
+        let request = audienceListRequestGeneration
+        // SDK 回执只有 Void，旧请求回写共享 Store 后才能启动下一次查询。
+        store.fetchAudienceList { [weak self, weak store] result in
+            LiveMainThread.run {
+                guard let self, self.audienceListFetchInFlight,
+                      self.audienceListFetchSerial == serial else { return }
+                self.audienceListFetchInFlight = false
+                if self.generation == generation, self.activeLiveID == liveID,
+                   self.audienceStore === store, self.audienceListSubscribed == true,
+                   self.audienceListRequestGeneration == request,
+                   case .success = result, let store {
+                    self.audienceUsers = store.state.value.audienceList
+                    self.notifyAudienceChanged()
+                }
+                self.startAudienceListFetch()
+            }
+        }
     }
 
     /// 取消订阅并清空全部 Store、快照和观察者，形成不可接收旧回调的终态。
@@ -193,6 +272,10 @@ final class AtomicXAudienceInteractionSession {
     func reset() {
         generation += 1
         activeLiveID = nil
+        audienceListRequestGeneration += 1
+        audienceListFetchPending = false
+        audienceListCancellable = nil
+        // 在途 SDK 查询不可取消；跨绑定也等其回执，避免旧结果覆盖新查询的共享状态。
         cancellables.removeAll()
         barrageStore = nil
         likeStore = nil
@@ -215,11 +298,20 @@ final class AtomicXAudienceInteractionSession {
     /// 合并 SDK 人数与已加载列表长度，避免分页刷新造成展示人数短暂倒退。
     @MainActor
     private func notifyAudienceChanged() {
+        guard audienceListSubscribed != false else { return }
         observer?.onAudienceChanged(
             userIds: audienceUsers.map(\.userID),
             userNames: audienceUsers.map(\.userName),
             userAvatarUrls: audienceUsers.map(\.avatarURL),
             count: Int32(clamping: max(audienceCount, UInt(audienceUsers.count)))
+        )
+    }
+
+    /// 名单缓存可能已停止刷新，独立人数只采用 SDK 标量。
+    @MainActor
+    private func notifyAudienceCountChanged() {
+        (observer as? GycAudienceCountObserver)?.onAudienceCountChanged(
+            count: Int32(clamping: audienceCount)
         )
     }
 

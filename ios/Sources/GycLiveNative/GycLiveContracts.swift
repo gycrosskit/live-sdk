@@ -32,11 +32,16 @@ public protocol GycLiveLongCallback {
     func onFailure(code: Int32, message: String)
 }
 
+/// 按需名单协议的人数出口；旧观察者无需实现。
+public protocol GycAudienceCountObserver {
+    func onAudienceCountChanged(count: Int32)
+}
+
 /// 不暴露 AtomicX 或 IM 类型，UIKit 应用和不同 KMP 导出模块均可接入。
 public protocol GycAudiencePlayerObserver {
     /// SDK 已确认当前观看会话进房。
     func onJoinSucceeded()
-    /// 当前房间与主播信息，由原生组件在进房后查询。
+    /// 当前房间与主播信息，来自进房回执。
     /// - Parameter roomId: 腾讯直播间 ID。
     /// - Parameter liveName: 直播名称，可为空。
     /// - Parameter notice: 直播公告，可为空。

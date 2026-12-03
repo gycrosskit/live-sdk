@@ -7,6 +7,7 @@ public final class GycLiveClient {
     var accountOperationSerial = 0
     let previewSession = LocalViewSession()
     func releaseActiveAudience(leaveRoom: Bool) {}
+    func resetAudienceAfterLogout() {}
     func detachLiveImListeners() {}
     func onMain(_ action: @escaping @MainActor () -> Void) { MainActor.assumeIsolated(action) }
     func onMainSync<T>(_ action: @escaping @MainActor () -> T) -> T { MainActor.assumeIsolated(action) }

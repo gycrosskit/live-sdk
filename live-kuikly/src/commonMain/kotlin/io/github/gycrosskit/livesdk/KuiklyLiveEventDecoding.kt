@@ -11,24 +11,7 @@ fun JSONObject.toLiveAudienceSnapshot(): LiveAudienceContentSnapshot? {
     val messages = snapshot.opt("messages") as? JSONArray
     val audience = snapshot.opt("audience") as? JSONArray
     return LiveAudienceContentSnapshot(
-        messages = (0 until (messages?.length() ?: 0)).mapNotNull { index ->
-            val item = messages?.opt(index) as? JSONObject ?: return@mapNotNull null
-            LiveAudienceMessageSnapshot(
-                sequence = item.optLong("sequence"),
-                timestampSeconds = item.optDouble("timestampSeconds"),
-                senderId = item.optString("senderId"),
-                senderName = item.optString("senderName"),
-                senderAvatarUrl = item.optString("senderAvatarUrl"),
-                content = item.optString("content"),
-                businessId = item.optString("businessId"),
-                data = item.optString("data"),
-                kind = when (item.optString("kind")) {
-                    "MEMBER_JOINED" -> LiveAudienceMessageKind.MEMBER_JOINED
-                    "MEMBER_LEFT" -> LiveAudienceMessageKind.MEMBER_LEFT
-                    else -> LiveAudienceMessageKind.TEXT
-                },
-            )
-        },
+        messages = messages?.toLiveMessages().orEmpty(),
         introduction = snapshot.optString("introduction"),
         interactionReady = snapshot.optBoolean("interactionReady"),
         loading = snapshot.optBoolean("loading", true),
@@ -43,11 +26,40 @@ fun JSONObject.toLiveAudienceSnapshot(): LiveAudienceContentSnapshot? {
             followRequestRunning = host.optBoolean("followRequestRunning"),
             fansCount = host.optLong("fansCount"),
         ),
-        audience = (0 until (audience?.length() ?: 0)).mapNotNull { index ->
-            (audience?.opt(index) as? JSONObject)?.toLiveAudienceUser()
-        },
+        audience = audience?.toLiveUsers().orEmpty(),
         audienceCount = snapshot.optInt("audienceCount"),
     )
+}
+
+/** 解码增量弹幕事件；replace 由接收方先读取并决定追加或替换。 */
+fun JSONObject.toLiveAudienceMessages(): List<LiveAudienceMessageSnapshot>? =
+    if (optString("type") == "messageBatch") (opt("messages") as? JSONArray)?.toLiveMessages() else null
+
+/** 名单只在当前订阅内使用；requestId 由宿主核对。 */
+fun JSONObject.toLiveAudienceList(): List<LiveAudienceUserSnapshot>? =
+    if (optString("type") == "audienceList") (opt("audience") as? JSONArray)?.toLiveUsers() else null
+
+private fun JSONArray.toLiveMessages() = (0 until length()).mapNotNull { index ->
+    val item = opt(index) as? JSONObject ?: return@mapNotNull null
+    LiveAudienceMessageSnapshot(
+        sequence = item.optLong("sequence"),
+        timestampSeconds = item.optDouble("timestampSeconds"),
+        senderId = item.optString("senderId"),
+        senderName = item.optString("senderName"),
+        senderAvatarUrl = item.optString("senderAvatarUrl"),
+        content = item.optString("content"),
+        businessId = item.optString("businessId"),
+        data = item.optString("data"),
+        kind = when (item.optString("kind")) {
+            "MEMBER_JOINED" -> LiveAudienceMessageKind.MEMBER_JOINED
+            "MEMBER_LEFT" -> LiveAudienceMessageKind.MEMBER_LEFT
+            else -> LiveAudienceMessageKind.TEXT
+        },
+    )
+}
+
+private fun JSONArray.toLiveUsers() = (0 until length()).mapNotNull { index ->
+    (opt(index) as? JSONObject)?.toLiveAudienceUser()
 }
 
 private fun JSONObject.toLiveAudienceUser() =
