@@ -17,6 +17,7 @@ export interface LiveNativeEvent {
   message?: string;
   messages?: LiveMessage[];
   audience?: LiveUser[];
+  audienceRequestId?: number;
   ready?: boolean;
   user?: LiveUser;
   joined?: boolean;
@@ -35,13 +36,14 @@ interface LivePlayerEngineEvent { type?: string; code?: number; message?: string
 /** 串行执行原生 SDK 操作；commonMain 仍负责观看排队和超时。 */
 export class GycLiveClient {
   private static queue: Promise<void> = Promise.resolve();
+  private static audienceFetchRunning: boolean = false;
+  private static pendingAudienceFetch: (() => Promise<void>) | null = null;
   private static owner: NativeLiveSession | null = null;
   private static preparedUser: string = '';
   private static preparedApp: number = 0;
   private static ownsLogin: boolean = false;
   private static listeners: Set<() => void> = new Set();
   private static accountRevision: number = 0;
-  private static blocked: boolean = false;
   private static foreground: boolean = false;
   private static abilityForeground: Map<string, boolean> = new Map();
   private static ownedUser: string = '';
@@ -101,9 +103,25 @@ export class GycLiveClient {
     GycLiveClient.queue = result.then(() => {}, () => {});
     return result;
   }
+  /** SDK 只返回 void 并更新共享名单；仅保留一个在途查询和最新待查请求，不占进退房队列。 */
+  static scheduleAudienceFetch(operation: () => Promise<void>): void {
+    GycLiveClient.pendingAudienceFetch = operation;
+    if (GycLiveClient.audienceFetchRunning) return;
+    GycLiveClient.audienceFetchRunning = true;
+    GycLiveClient.drainAudienceFetches().catch(() => {});
+  }
+  private static async drainAudienceFetches(): Promise<void> {
+    try {
+      while (GycLiveClient.pendingAudienceFetch) {
+        const operation = GycLiveClient.pendingAudienceFetch;
+        GycLiveClient.pendingAudienceFetch = null;
+        try { await operation(); } catch (_) {}
+      }
+    } finally { GycLiveClient.audienceFetchRunning = false; }
+  }
   static currentUserId(): string { return V2TIMManager.getInstance().getLoginUser(); }
   static isReady(): boolean {
-    return !GycLiveClient.blocked && GycLiveClient.preparedUser.length > 0 &&
+    return GycLiveClient.preparedUser.length > 0 &&
       GycLiveClient.currentUserId() === GycLiveClient.preparedUser &&
       V2TIMManager.getInstance().getLoginStatus() === 1 &&
       LoginStore.shared().state.loginStatus === LoginStatus.LOGINED &&
@@ -122,10 +140,6 @@ export class GycLiveClient {
     const revision = ++GycLiveClient.accountRevision;
     await GycLiveClient.serial(async () => {
       if (revision !== GycLiveClient.accountRevision) throw new Error('Login superseded');
-      if (GycLiveClient.blocked) {
-        if (!GycLiveClient.currentUserId() && LoginStore.shared().state.loginStatus !== LoginStatus.LOGINED) GycLiveClient.blocked = false;
-        else throw new Error('Previous leave failed; logout the owning SDK before login');
-      }
       const actual = GycLiveClient.currentUserId();
       const app = LoginStore.shared().sdkAppID;
       const ownsActual = GycLiveClient.ownsLogin && actual === GycLiveClient.ownedUser && app === GycLiveClient.ownedApp;
@@ -186,7 +200,6 @@ export class GycLiveClient {
       await GycLiveClient.owner?.close();
       if (GycLiveClient.ownsLogin && GycLiveClient.currentUserId() === GycLiveClient.ownedUser && LoginStore.shared().sdkAppID === GycLiveClient.ownedApp) {
         await LoginStore.shared().logout();
-        GycLiveClient.blocked = false;
       }
       GycLiveClient.ownsLogin = false;
       GycLiveClient.ownedUser = ''; GycLiveClient.ownedApp = 0;
@@ -198,7 +211,11 @@ export class GycLiveClient {
   static async enter(session: NativeLiveSession): Promise<void> {
     await GycLiveClient.serial(async () => {
       if (!GycLiveClient.isReady()) throw new Error('Live identity is not ready');
-      if (GycLiveClient.owner !== session) await GycLiveClient.owner?.close();
+      if (GycLiveClient.owner !== session) {
+        // 旧会话仍向退出调用方报告失败，队列只等待清理结算，不把旧错误带给新房间。
+        try { await GycLiveClient.owner?.close(); } catch (_) {}
+      }
+      if (!GycLiveClient.isReady()) throw new Error('Live identity is not ready');
       if (session.closed) throw new Error('Session released');
       GycLiveClient.owner = session;
       // 公共会话先交付原始 join 终态，再通过 sdkLeave 结算清理；清理错误不能覆盖进房错误。
@@ -209,10 +226,8 @@ export class GycLiveClient {
     session.invalidate();
     return GycLiveClient.serial(async () => { await session.close(); });
   }
-  static didClose(session: NativeLiveSession, succeeded: boolean): void {
-    if (GycLiveClient.owner !== session) return;
-    GycLiveClient.owner = null;
-    if (!succeeded) { GycLiveClient.blocked = true; GycLiveClient.changed(); }
+  static didClose(session: NativeLiveSession): void {
+    if (GycLiveClient.owner === session) GycLiveClient.owner = null;
   }
 }
 
@@ -235,28 +250,37 @@ class LiveDataListener implements DataChangeListener {
   onDatasetChange(_operations: DataOperation[]): void { this.changed(); }
 }
 
-// shortcut: AtomicX 5.3.6 does not expose a PiP output; use its mix-surface callbacks until a public binding is available.
+// shortcut: AtomicX 5.3.6 未公开 PiP 输出，使用混流回调绑定；升级至公开接口时替换并复验。
 class AudienceRenderController extends AtomicLiveControllerImpl {
+  private retired: boolean = false;
   private fullscreenSurfaceId: string = '';
   private pipSurfaceId: string = '';
   private onMixedOutputLost: (() => void) | null = null;
 
+  retire(): void {
+    this.retired = true;
+    this.onMixedOutputLost = null;
+  }
+
   canUsePictureInPicture(): boolean {
-    return this.fullscreenSurfaceId.length > 0 && this.getMode() === AtomicViewListMode.SEI_MIXED;
+    return !this.retired && this.fullscreenSurfaceId.length > 0 && this.getMode() === AtomicViewListMode.SEI_MIXED;
   }
 
   onMixStreamViewCreated(surfaceId: string): void {
+    if (this.retired) return;
     this.fullscreenSurfaceId = surfaceId;
-    // The vendor renderer can recreate its TEXTURE on a change of canvas or seats.
+    // 厂商节点可能因画布或席位变化重建 TEXTURE，PiP 期间不能抢回混流输出。
     if (!this.pipSurfaceId) super.onMixStreamViewCreated(surfaceId);
   }
 
   onMixStreamViewDisposed(surfaceId: string): void {
+    if (this.retired) return;
     if (this.fullscreenSurfaceId === surfaceId) this.fullscreenSurfaceId = '';
     if (!this.pipSurfaceId) super.onMixStreamViewDisposed(surfaceId);
   }
 
   applyLayout(layout: AtomicSeatLayout): void {
+    if (this.retired) return;
     super.applyLayout(layout);
     if (this.getMode() !== AtomicViewListMode.SEI_MIXED) this.onMixedOutputLost?.();
   }
@@ -273,7 +297,7 @@ class AudienceRenderController extends AtomicLiveControllerImpl {
     this.pipSurfaceId = '';
     this.onMixedOutputLost = null;
     super.onMixStreamViewDisposed(surfaceId);
-    if (this.fullscreenSurfaceId) super.onMixStreamViewCreated(this.fullscreenSurfaceId);
+    if (!this.retired && this.fullscreenSurfaceId) super.onMixStreamViewCreated(this.fullscreenSurfaceId);
   }
 }
 
@@ -295,6 +319,12 @@ export class NativeLiveSession {
   private stopPresentation: () => Promise<void>;
   private timer: number = -1;
   private observing: boolean = false;
+  private readonly audienceDelta: boolean;
+  private audienceSubscribed: boolean;
+  private audienceSubscriptionRevision: number = 0;
+  private audienceRequestId: number = 0;
+  private audienceFetchRevision: number = -1;
+  private lastAudienceCount: number = -1;
   private identity: string = GycLiveClient.currentUserId();
   private lastState: string = '';
   private userDisabled: boolean = false;
@@ -313,12 +343,14 @@ export class NativeLiveSession {
   private playerEventToken: SubscriptionToken | null = null;
 
   constructor(liveId: string, generation: number, preview: boolean, emit: (event: LiveNativeEvent) => void,
-    stopPresentation: () => Promise<void> = async () => {}) {
+    stopPresentation: () => Promise<void> = async () => {}, audienceDelta: boolean = false) {
     this.liveId = liveId;
     this.generation = generation;
     this.preview = preview;
     this.emit = emit;
     this.stopPresentation = stopPresentation;
+    this.audienceDelta = audienceDelta;
+    this.audienceSubscribed = !audienceDelta;
     this.player = new AtomicPlayer();
     this.audienceRenderer = preview ? null : new AudienceRenderController(AtomicLiveViewType.playView);
     this.view = new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
@@ -372,7 +404,7 @@ export class NativeLiveSession {
     if (this.preview) {
       this.player.addListener(this.playerListener);
     } else {
-      // AtomicX 5.3.6 的 PlayerListener 会丢弃引擎房间 ID；正式观看按原始 ID 过滤事件。
+      // PlayerListener 不带引擎房间 ID；正式观看按原始 ID 过滤旧房间终态。
       this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
       this.joinAttempted = true;
       await this.player.joinChannel(this.liveId);
@@ -395,12 +427,36 @@ export class NativeLiveSession {
       this.audienceStore = LiveAudienceStore.create(this.liveId);
       this.likeStore = LikeStore.create(this.liveId);
       this.barrage.barrageState.messageList.registerDataChangeListener(this.messageChanges);
-      this.audienceStore.liveAudienceState.audienceList.registerDataChangeListener(this.audienceChanges);
+      if (!this.audienceDelta) this.audienceStore.liveAudienceState.audienceList.registerDataChangeListener(this.audienceChanges);
       this.audienceStore.addLiveAudienceListener(this.audienceListener);
       this.likeStore.addLikeListener(this.likeListener);
     }
     this.messages(); this.audience(); this.stateChanged();
-    this.audienceStore?.fetchAudienceList().then(() => this.audience()).catch(() => {});
+    this.fetchAudience();
+  }
+  setAudienceSubscribed(subscribed: boolean, requestId: number): boolean {
+    if (!this.audienceDelta) return true;
+    if (!this.valid() || this.preview || !Number.isSafeInteger(requestId) ||
+      (subscribed ? requestId <= 0 : requestId !== 0)) return false;
+    if (this.audienceSubscribed === subscribed && this.audienceRequestId === requestId) return true;
+    this.audienceSubscribed = subscribed;
+    this.audienceRequestId = requestId;
+    this.audienceSubscriptionRevision++;
+    if (subscribed && this.observing) this.fetchAudience();
+    return true;
+  }
+  private fetchAudience(): void {
+    if (!this.valid() || !this.audienceSubscribed || !this.audienceStore) return;
+    if (this.audienceDelta && this.audienceFetchRevision === this.audienceSubscriptionRevision) return;
+    this.audienceFetchRevision = this.audienceSubscriptionRevision;
+    const revision = this.audienceSubscriptionRevision;
+    const requestId = this.audienceRequestId;
+    GycLiveClient.scheduleAudienceFetch(async () => {
+      if (!this.valid() || !this.audienceSubscribed || !this.audienceStore ||
+        revision !== this.audienceSubscriptionRevision || requestId !== this.audienceRequestId) return;
+      await this.audienceStore.fetchAudienceList();
+      this.audience(requestId, revision);
+    });
   }
   async sendBarrage(message: string): Promise<void> {
     if (!this.valid() || !this.barrage || !message.trim()) throw new Error('Not ready');
@@ -493,12 +549,24 @@ export class NativeLiveSession {
       senderId: item.sender.userID, senderName: item.sender.userName, senderAvatarUrl: item.sender.avatarURL,
       content: content, businessId: item.businessID, data: item.data };
   }
-  private audience(): void {
+  private audienceCount(): void {
+    if (!this.audienceDelta || !this.valid() || !this.audienceStore) return;
+    const count = this.audienceStore.liveAudienceState.audienceCount;
+    if (count === this.lastAudienceCount) return;
+    this.lastAudienceCount = count;
+    this.event({ type: 'audienceCount', count: count });
+  }
+  private audience(requestId?: number, revision?: number): void {
     if (!this.valid() || !this.audienceStore) return;
-    this.event({ type: 'audience', count: this.audienceStore.liveAudienceState.audienceCount,
+    this.audienceCount();
+    if (!this.valid() || !this.audienceSubscribed || (this.audienceDelta &&
+      (requestId !== this.audienceRequestId || revision !== this.audienceSubscriptionRevision))) return;
+    const event: LiveNativeEvent = { type: 'audience', count: this.audienceStore.liveAudienceState.audienceCount,
       audience: this.audienceStore.liveAudienceState.audienceList.getAllData().map((user: LiveUserInfo): LiveUser => {
         return { id: user.userID, name: user.userName, avatarUrl: user.avatarURL };
-      }) });
+      }) };
+    if (this.audienceDelta) event.audienceRequestId = requestId;
+    this.event(event);
   }
   private stateChanged(): void {
     if (this.closed) return;
@@ -512,7 +580,9 @@ export class NativeLiveSession {
         this.audienceStore.liveAudienceState.messageBannedUserList.getAllData().some((user: LiveUserInfo) => user.userID === this.identity);
       const key = `${this.audienceStore.liveAudienceState.audienceCount}:${disabled}`;
       if (key !== this.lastState) {
-        this.lastState = key; this.audience();
+        this.lastState = key;
+        if (this.audienceDelta) this.audienceCount();
+        else this.audience();
       }
       // 首次未禁言及人数变化只是快照，不能冒充一次解除禁言通知。
       if (disabled !== this.lastMessageDisabled) {
@@ -521,10 +591,15 @@ export class NativeLiveSession {
       }
     }
   }
-  invalidate(): void { this.closed = true; }
+  invalidate(): void {
+    this.closed = true;
+    this.audienceSubscriptionRevision++;
+    // 即使窗口停止或退房失败，旧节点的迟到重建也不能重新绑定渲染输出。
+    this.audienceRenderer?.retire();
+  }
   close(): Promise<void> {
     if (this.closing) return this.closing;
-    this.closed = true;
+    this.invalidate();
     this.closing = this.cleanup();
     return this.closing;
   }
@@ -536,7 +611,7 @@ export class NativeLiveSession {
     const cleanup: Array<() => void> = [
       () => this.removePlayerEvents(), () => this.player.stopPlay(),
       () => this.barrage?.barrageState.messageList.unregisterDataChangeListener(this.messageChanges),
-      () => this.audienceStore?.liveAudienceState.audienceList.unregisterDataChangeListener(this.audienceChanges),
+      () => { if (!this.audienceDelta) this.audienceStore?.liveAudienceState.audienceList.unregisterDataChangeListener(this.audienceChanges); },
       () => this.audienceStore?.removeLiveAudienceListener(this.audienceListener),
       () => this.likeStore?.removeLikeListener(this.likeListener)
     ];
@@ -545,8 +620,9 @@ export class NativeLiveSession {
       // 公开 API 调用返回即完成本地退出流程，SDK 自行处理频道及其 Store。
       if (this.joinAttempted) this.player.leaveChannel();
       if (cleanupFailed) throw new Error('SDK cleanup failed');
-      GycLiveClient.didClose(this, true);
-    } catch (error) { GycLiveClient.didClose(this, false); throw error as Error; }
-    finally { this.joined = false; }
+    } finally {
+      this.joined = false;
+      GycLiveClient.didClose(this);
+    }
   }
 }

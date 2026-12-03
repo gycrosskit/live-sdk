@@ -8,20 +8,29 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.tencent.kuikly.core.render.android.export.IKuiklyRenderViewExport
 import com.tencent.kuikly.core.render.android.export.KuiklyRenderCallback
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Native 视频层直接复用 live-core 的会话和 Store，不创建独立 UI 根节点或登录。
  *
  * @param context 当前页面 Context，在实例存活期间持有。
  */
-class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExport {
+class GycLiveView internal constructor(
+    context: Context,
+    private val displayEncoder: CoroutineDispatcher,
+) : FrameLayout(context), IKuiklyRenderViewExport {
+    constructor(context: Context) : this(context, liveDisplayEncoder)
+
     private var room: KuiklyLiveRoom? = null
+    private val audienceRequest = MutableStateFlow<Long?>(null)
     private var event: KuiklyRenderCallback? = null
     private var audience: AndroidLiveAudienceSession? = null
     private var preview: AndroidLivePreviewSession? = null
@@ -50,16 +59,20 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             "liveEvent" -> {
                 event = propValue as KuiklyRenderCallback
                 while (pendingEvents.isNotEmpty()) emit(pendingEvents.removeFirst())
+                val request = room
+                if (request?.deltaAudienceEvents == true && snapshotJob == null) {
+                    audience?.let { observeAudience(request, it) }
+                }
                 true
             }
             "room" -> {
                 try {
                     val next = KuiklyLiveRoom.parse(propValue as String)
-                    if (room?.matchesSession(next) != true) stop()
+                    if (room?.matchesSession(next) != true) { audienceRequest.value = null; stop() }
                     room = next
                     explicitRelease = false
                     schedulePlayback()
-                } catch (_: Exception) { emit(liveEventJson("joinFailed", -1, "Invalid room configuration")) }
+                } catch (_: Exception) { emit(liveEventFields("joinFailed", -1, "Invalid room configuration")) }
                 true
             }
             // Render 从 0×0 开始，FRAME/透明度等通用属性必须交还 SDK 的 CSS 实现。
@@ -78,6 +91,11 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             "like" -> audience?.like()
             "toggleFollow" -> audience?.toggleFollow()
             "refreshAudience" -> audience?.refreshAudience()
+            "setAudienceSubscribed" -> if (room?.deltaAudienceEvents == true) {
+                val requestId = try { JSONObject(params ?: "{}").audienceRequestId() } catch (_: Exception) { null }
+                audienceRequest.value = requestId
+                audience?.setAudienceListRequest(requestId)
+            }
             "enterPictureInPicture" -> {
                 val wide = try { JSONObject(params ?: "{}").opt("wideContent") as? Boolean } catch (_: Exception) { null }
                 callback?.invoke(mapOf("accepted" to (wide != null && audience?.enterPictureInPicture(wide) == true)))
@@ -151,7 +169,7 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
         if (request.preview) {
             if (preview == null) {
                 val player = AndroidLivePreviewSession(context, request.liveId) { state ->
-                    emit(JSONObject().put("type", "previewState").put("state", state.name).toString())
+                    emit(mapOf("type" to "previewState", "state" to state.name))
                 }
                 preview = player
                 addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -162,12 +180,9 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             val token = ++generation
             val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks { if (token == generation) emit(it) }, likeReporter)
             audience = player
+            if (request.deltaAudienceEvents) player.setAudienceListRequest(audienceRequest.value)
             addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            snapshotJob = scope?.launch {
-                player.snapshots.collectKuiklyAudienceEvents(request.lightweightAudienceEvents,
-                    emitSnapshot = { emit(it.toKuiklySnapshotEventMap()) },
-                    emitLike = { emit(it.kuiklyLikeEffectFields()) })
-            }
+            observeAudience(request, player)
         } else if (!request.active) stop()
     }
 
@@ -180,8 +195,19 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
         removeAllViews()
     }
 
-    private fun emit(value: String) {
-        if (!destroyed) emit(org.json.JSONObject(value).toMap())
+    private fun observeAudience(request: KuiklyLiveRoom, player: AndroidLiveAudienceSession) {
+        snapshotJob?.cancel()
+        if (request.deltaAudienceEvents && event == null) return
+        snapshotJob = scope?.launch {
+            player.snapshots.collectKuiklyAudienceEvents(request, audienceRequest, player.audienceListResults,
+                emitSnapshot = { snapshot -> emit(withContext(displayEncoder) { snapshot.toKuiklySnapshotEventMap() }) },
+                emitLike = { emit(it.kuiklyLikeEffectFields()) },
+                emitDelta = { delta ->
+                    val fields = withContext(displayEncoder) { delta.fields() }
+                    // 宿主回调未注册时不把增量加入回放队列，恢复后补发当前窗口。
+                    event?.let { it.invoke(fields); true } ?: false
+                })
+        }
     }
 
     private fun emit(value: Map<String, Any>) {
@@ -192,16 +218,5 @@ class GycLiveView(context: Context) : FrameLayout(context), IKuiklyRenderViewExp
             if (pendingEvents.size == 16) pendingEvents.removeFirst()
             pendingEvents.addLast(value)
         }
-    }
-}
-
-private fun org.json.JSONObject.toMap(): Map<String, Any> = keys().asSequence().associateWith { key ->
-    when (val value = get(key)) {
-        is org.json.JSONObject -> value.toMap()
-        is org.json.JSONArray -> (0 until value.length()).map { index ->
-            val item = value.get(index)
-            if (item is org.json.JSONObject) item.toMap() else item
-        }
-        else -> value
     }
 }

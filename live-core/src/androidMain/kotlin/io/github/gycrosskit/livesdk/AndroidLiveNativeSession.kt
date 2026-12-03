@@ -21,6 +21,7 @@ class AndroidLiveAudienceSession(
     val view: View get() = player.nativeView
     /** 与底层观看会话共用的中立状态流。 */
     val snapshots get() = player.snapshots
+    val audienceListResults get() = player.audienceListResults
     /** 当前已确认观看快照。 */
     val snapshot: LiveAudienceContentSnapshot get() = player.snapshot
     /**
@@ -36,6 +37,8 @@ class AndroidLiveAudienceSession(
     fun toggleFollow() = player.toggleFollow()
     /** 刷新在线观众，结果通过 snapshots 发布。 */
     fun refreshAudience() = player.refreshAudience()
+    /** 查询当前打开代次的名单；关闭时传 null。 */
+    fun setAudienceListRequest(requestId: Long?) = player.setAudienceListRequest(requestId)
     /** 返回值仅表示系统接受请求；真实状态由 Activity 回报。 */
     fun enterPictureInPicture(wideContent: Boolean): Boolean = player.enterPictureInPicture(wideContent)
     /** 仅透传宿主 Activity 的真实 PiP 状态，不以请求成功替代浮窗状态。 */

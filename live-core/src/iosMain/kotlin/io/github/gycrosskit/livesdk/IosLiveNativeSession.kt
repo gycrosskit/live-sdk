@@ -13,14 +13,20 @@ import platform.UIKit.UIView
 class IosLiveAudienceSession(
     liveId: String,
     callbacks: LivePlaybackCallbacks,
-    likeReporter: LiveLikeReporter = LiveLikeReporter.None,
+    likeReporter: LiveLikeReporter,
+    deltaAudienceEvents: Boolean,
 ) {
+    constructor(liveId: String, callbacks: LivePlaybackCallbacks, likeReporter: LiveLikeReporter = LiveLikeReporter.None) :
+        this(liveId, callbacks, likeReporter, false)
+
     private val bridge = requireNotNull(IosLiveSdkRuntime.bridge) { "iOS live bridge is not installed" }
     private val player = IosAtomicAudienceView(bridge, liveId, LivePlaybackCallbackListener { callbacks }, likeReporter)
+        .apply { if (deltaAudienceEvents) audienceListSubscribed = false }
     /** 当前实例的原生视频容器，由宿主挂载；仅 Main 操作。 */
     val view = UIView().also(player::mount)
     /** 与底层观看会话共用的中立状态流。 */
     val snapshots get() = player.snapshots
+    val audienceListResults: kotlinx.coroutines.flow.StateFlow<LiveAudienceListResult?> get() = player.audienceListResults
     /** 当前已确认观看快照。 */
     val snapshot: LiveAudienceContentSnapshot get() = player.snapshot
     /**
@@ -36,6 +42,8 @@ class IosLiveAudienceSession(
     fun toggleFollow() = player.toggleFollow()
     /** 刷新在线观众，结果通过 snapshots 发布。 */
     fun refreshAudience() = player.refreshAudience()
+    /** 查询当前打开代次的名单；关闭时传 null。 */
+    fun setAudienceListRequest(requestId: Long?) = player.setAudienceListRequest(requestId)
     /** 返回值仅表示实验接口请求已提交，不证明系统浮窗可见。 */
     fun enterPictureInPicture(wideContent: Boolean): Boolean = player.enterPictureInPicture(wideContent)
     /** 透传宿主平台状态；SDK 实验接口回执与浮窗实际可见性须分别验收。 */

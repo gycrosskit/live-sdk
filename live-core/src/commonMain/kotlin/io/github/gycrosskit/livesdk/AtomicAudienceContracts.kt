@@ -79,6 +79,9 @@ enum class LiveAudienceMessageKind {
     MEMBER_LEFT,
 }
 
+/** 一次观众名单查询的结果，requestId 由页面在每次打开时生成。 */
+data class LiveAudienceListResult(val requestId: Long, val users: List<LiveAudienceUserSnapshot>)
+
 /**
  * 直播间用户的最小跨端快照。
  *

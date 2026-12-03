@@ -16,13 +16,9 @@ kotlin {
     sourceSets {
         commonMain.dependencies { api(libs.kotlinx.coroutines.core) }
         androidMain.dependencies {
-            implementation("io.trtc.uikit:atomicx-core:${libs.versions.atomicx.get()}") {
-                // 5.3.6.22 的 POM 保留厂商版本占位符，改由下方真实坐标提供。
-                exclude(group = "com.tencent.imsdk", module = "imsdk-plus")
-                exclude(group = "com.tencent.liteav", module = "LiteAVSDK_Professional")
-            }
+            implementation(libs.atomicx.core)
             implementation(libs.tencent.imsdk.plus)
-            implementation(libs.tencent.liteav.professional)
+            // AtomicX AAR 使用 Gson，但其 POM 未声明运行时依赖。
             implementation(libs.gson)
             implementation(libs.kotlinx.coroutines.android)
         }

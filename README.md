@@ -8,7 +8,7 @@ Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费�
 
 OHOS 单 Ability 接入：`GycLiveView.setProp("pictureInPictureHostManaged", true)` 支持宿主在单 Ability 内管理直播与首页展示，不强制把整个应用退后台，默认不改变旧窗口策略。字段合同与验收边界见[功能与平台差异](docs/功能与平台差异.md)；历史冻结 RC 不包含此字段；本页渠道版本的交付范围以对应 Release 为准。
 
-候选 Maven `1.1.8`、iOS Git Pod `native-1.1.8` 和私有 OHPM `1.1.8` 对齐三端 AtomicPlayer 观看及预览，修复鸿蒙混流系统 PiP 出画。发布与远程消费以对应版本的回执为准，原生接线见[接入指南](docs/接入指南.md#ios-renderer-接入)。
+`1.1.9` 的 Android、iOS 看播和静音预览使用 `LiveCoreView`，鸿蒙保留 `1.1.8` 的混流 PiP 修复。Kuikly 可显式开启人数、名单和弹幕增量。实际发布、消费和真机证据按渠道记录，见[功能与平台差异](docs/功能与平台差异.md)。
 
 2026-10-23 真机发现 Maven `0.3.0-rc.2` 的公共 View 在 `createEvent()` 中提前注册事件，进入直播时触发 `PagerNotFoundException`。当前候选将注册移至挂载后，并用真实 Kuikly 的事件初始化过程补回归；Android/iOS 同样应升级此公共修复。此后本地又修订鸿蒙 HAR 的历史媒体绑定和成员消息，并新增系统 PiP 候选；这些修订纳入 rc.4，是否已可远程消费以该版本 Release 收据为准，旧 HAR 不包含修复。原生 Pod 保持不变。源码、CI、公开消费及真机复验分别记录。
 

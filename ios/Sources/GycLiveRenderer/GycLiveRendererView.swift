@@ -14,8 +14,9 @@ public protocol GycLiveRendererController: AnyObject {
 open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
     /// 首次 room 前注入；只包装应用现有的 Kotlin controller，不另建直播会话。
     public var controllerFactory: ((_ onEvent: @escaping (String) -> Void) -> GycLiveRendererController)?
+    public var eventFieldsControllerFactory: ((_ onEvent: @escaping ([String: Any]) -> Void) -> GycLiveRendererController)?
     private var event: KuiklyRenderCallback?
-    private var pendingEvents: [String] = []
+    private var pendingEvents: [[String: Any]] = []
     private var roomIdentity: String?
     private var controller: GycLiveRendererController?
     private var notifications: [NSObjectProtocol] = []
@@ -30,9 +31,9 @@ open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
         pendingEvents.removeAll()
         let owner = generation
         let identity = roomIdentity
-        for json in pending {
+        for fields in pending {
             guard generation == owner, roomIdentity == identity else { break }
-            emit(json)
+            emit(fields)
         }
     }
 
@@ -48,16 +49,18 @@ open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
                 if roomIdentity != identity { pendingEvents.removeAll(); roomIdentity = identity }
             }
             if controller == nil {
-                guard let factory = controllerFactory else {
-                    emit("{\"type\":\"joinFailed\",\"code\":-1,\"message\":\"iOS live renderer controller is not installed\"}")
+                guard eventFieldsControllerFactory != nil || controllerFactory != nil else {
+                    emit(["type": "joinFailed", "code": -1, "message": "iOS live renderer controller is not installed"])
                     return
                 }
                 generation += 1
                 let owner = generation
-                let next = factory { [weak self] json in
+                let deliver: ([String: Any]) -> Void = { [weak self] fields in
                     guard let self, self.generation == owner else { return }
-                    self.emit(json)
+                    self.emit(fields)
                 }
+                guard let next = eventFieldsControllerFactory?(deliver)
+                    ?? controllerFactory?({ deliver(Self.dictionary($0)) }) else { return }
                 guard generation == owner else {
                     next.release()
                     return
@@ -122,11 +125,11 @@ open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
         return result
     }
 
-    private func emit(_ json: String) {
-        if let callback = event { callback(Self.dictionary(json)) }
+    private func emit(_ fields: [String: Any]) {
+        if let callback = event { callback(fields) }
         else {
             if pendingEvents.count == 16 { pendingEvents.removeFirst() }
-            pendingEvents.append(json)
+            pendingEvents.append(fields)
         }
     }
 }

@@ -112,6 +112,17 @@ class IosAtomicAudienceView(
     )
     private var nativeView: UIView? = null
     private var nativeHost: UIView? = null
+    private var audienceListRequest: Long? = null
+    internal val audienceListResults get() = snapshotStore.audienceListResults
+    internal var audienceListSubscribed: Boolean? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!resourcesReleased && nativeView != null && value != null) {
+                (bridge as? IosLiveAudienceSubscriptionBridge)?.setAudienceListSubscribed(value)
+            }
+        }
+
 
     private val session = AtomicAudienceSession(
         liveId = liveId,
@@ -157,7 +168,11 @@ class IosAtomicAudienceView(
         leave = ::leaveLive,
     )
 
-    private val observer = object : IosAudiencePlayerObserver {
+    private val observer = object : IosAudiencePlayerObserver, IosAudienceCountObserver {
+        override fun onAudienceCountChanged(count: Int) {
+            if (!resourcesReleased) snapshotStore.updateAudienceCount(count)
+        }
+
         override fun onJoinSucceeded() = session.joined()
 
         override fun onLiveInfo(
@@ -244,7 +259,14 @@ class IosAtomicAudienceView(
                     avatarUrl = userAvatarUrls.getOrElse(index) { "" },
                 )
             }
-            snapshotStore.updateAudience(users, count)
+            if (audienceListSubscribed == null) {
+                snapshotStore.updateAudience(users, count)
+            } else {
+                val requestId = audienceListRequest ?: return
+                if (snapshotStore.audienceListResults.value?.requestId != requestId) {
+                    snapshotStore.audienceListResults.value = LiveAudienceListResult(requestId, users)
+                }
+            }
         }
 
         override fun onMemberChanged(
@@ -290,6 +312,11 @@ class IosAtomicAudienceView(
     fun mount(host: UIView) {
         nativeHost = host
         if (!sessionGranted || nativeView != null) return
+        (bridge as? IosLiveAudienceSubscriptionBridge)?.let { subscription ->
+            val subscribed = audienceListSubscribed
+            if (subscribed == null) subscription.resetAudienceListSubscription()
+            else subscription.setAudienceListSubscribed(subscribed)
+        }
         val view = bridge.makeAudienceView(liveId, observer)
         nativeView = view
         view.setFrame(host.bounds)
@@ -322,6 +349,13 @@ class IosAtomicAudienceView(
     override fun toggleFollow() = roomInfoController.toggleFollow()
 
     override fun refreshAudience() { if (!resourcesReleased && ownsJoinedSession()) bridge.refreshAudience() }
+
+    internal fun setAudienceListRequest(requestId: Long?) {
+        if (audienceListRequest == requestId) return
+        audienceListRequest = requestId
+        audienceListSubscribed = requestId != null
+        if (requestId != null && bridge !is IosLiveAudienceSubscriptionBridge) refreshAudience()
+    }
 
     override fun enterPictureInPicture(wideContent: Boolean): Boolean =
         !resourcesReleased && session.isJoined && bridge.enterPictureInPicture(wideContent)

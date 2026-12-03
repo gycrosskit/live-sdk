@@ -1,8 +1,8 @@
 # 鸿蒙观看接线（RC）
 
-当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。本包版本为 `1.1.8`。
+本包版本为 `1.1.9`，通过 GYCrossKit OHPM 私仓分发。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
-`@gycrosskit/live-native@1.1.8` 配套 Maven `live-core` / `live-kuikly:1.1.8`。完整观看和静音预览统一由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
+`@gycrosskit/live-native@1.1.9` 配套 Maven `live-core` / `live-kuikly:1.1.9`。完整观看和静音预览统一由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,11 +11,11 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@1.1.8
+ohpm install @gycrosskit/live-native@1.1.9
 ```
 
 
-当前源码候选精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。当前源码 Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
+本版本精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
 
 在宿主原有外部 View 注册回调中追加以下注册，保留其他组件已有注册。组件自己的 `createArkUIView()` 创建 ArkUI 节点，宿主无需另接 Builder：
 
@@ -36,13 +36,19 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 完整观看使用同一 `AtomicPlayer` / `AtomicLiveView`：`await joinChannel(liveId)` → `fetchLiveInfo(liveId)` → `startPlay(livekit://liveid=<房间ID>)`，音量 100；原始进房结果交公共会话后再启用互动。静音预览音量 0，只调用 `startPlay`，不进完整频道。已删除手工获取共享 TRTC、监听主播视频、`startRemoteView` / `stopRemoteView` 的分支，不保留自动回退。
 
-和合康/康民开播端须在创建直播前成功执行 `TUIRoomEngine.callExperimentalAPI(JSON.stringify({api:'enableUnlimitedRoom',params:{enable:true}}))`；康民已部署页面包含此调用，和合康目前只在本地页面临时验证，尚未持久发布。该选项启用的 feedback 混流是已验证房间的播放前提，不能在鸿蒙观众端补调后让旧房间生效。详见[当前三端边界](../../docs/功能与平台差异.md#atomicplayer-统一方案与三端边界2026-10-27)。
+和合康/康民开播端须在创建直播前成功执行 `TUIRoomEngine.callExperimentalAPI(JSON.stringify({api:'enableUnlimitedRoom',params:{enable:true}}))`；康民已部署页面包含此调用，和合康目前只在本地页面临时验证，尚未持久发布。该选项启用的 feedback 混流是已验证房间的播放前提，不能在鸿蒙观众端补调后让旧房间生效。详见[当前三端边界](../../docs/功能与平台差异.md#当前候选原生播放器与三端边界)。
 
-腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。其 `mixSurfaceController` 初始参数承接组件已有的 PiP controller，仍由 SDK 管理渲染与绑定。完整观看停播后调用 `AtomicPlayer.leaveChannel()`。该方法正常返回后，组件完成本地释放并放行后续操作。
+腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。全屏节点由 SDK 管理，PiP 使用组件独立创建的 `SURFACE`，通过同一 `AtomicLiveControllerImpl` 切换混流输出。完整观看停播后调用 `AtomicPlayer.leaveChannel()`。该方法正常返回后，组件完成本地释放并放行后续操作。
 
-消息和观众列表使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
+消息使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 
-本轮不开放连麦、PK、开播；原始 IM 由组件 GycLiveModule 按调用方群白名单投递，业务消息解析留宿主。本地未发布候选已接关注/粉丝和业务点赞 reporter；关注复用公共状态机，成功点赞批次由挂载前注入的 `KuiklyLiveView.likeReporter` 交给宿主。已发布 HAR 不支持系统 PiP；本地候选新增系统 PiP，编译与设备状态见功能文档。播放器错误发布 `playbackError`，不把普通断流当作真实关播。
+本版本不开放连麦、PK、开播。原始 IM 由组件 GycLiveModule 按调用方群白名单投递，业务消息由宿主解析。关注复用公共状态机，成功点赞批次由挂载前注入的 `KuiklyLiveView.likeReporter` 交给宿主。保留 1.1.8 的混流系统 PiP 与原生弹幕增量。播放器错误发布 `playbackError`。
+
+## 原生桥的按需观众名单
+
+Kotlin 在 `sdkJoin` 传 `audienceDelta=true` 时启用独立 `audienceCount` 事件。名单面板每次打开通过 `sdkSetAudienceSubscribed` 发送新的 `audienceRequestId`，仅查询一次。成功后发送带同一请求号的 `audience` 结果，关闭或切房后的结果丢弃。查询串行以隔离共享数据源的旧写入；`sdkObserve` 继续独立安装弹幕、成员、禁言和点赞监听。
+
+未协商 `audienceDelta` 的消费者保持原 `audience` 全量事件与刷新行为。该开关仅属于 Kotlin/ArkTS 内部桥，不改变宿主业务协议；新 Kotlin 不能假定旧 HAR 支持本协议。
 
 ## 本地候选的系统 PiP 接线
 
@@ -59,7 +65,7 @@ PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待�
 
 单 UIAbility 宿主保留 Root/Audience 两个 Renderer。进入 PiP 后使用保留布局和 Renderer 的 `Visibility.Hidden` 隐藏整棵直播子树，不能只依赖透明度或 `HitTestMode.None`，否则子节点仍可能拦截首页触摸。展开恢复同一 Renderer/会话，关闭和注销只清理所属直播；系统最近任务保留一张应用卡片。单 Ability 分项回归已由用户确认，后续整套 Module 候选的设备验收另列。SDK 和组件不负责创建业务首页 Want。
 
-离房调用或本地释放异常会关闭账号门禁。自有账号须成功 logout 后重登，借用账号须交原 owner 恢复。尚未返回的进房 Promise 仍在原生队列中串行处理。
+离房调用或本地释放异常回报给旧会话。下一房间在原生清理结算后继续，并重新核验真实账号。尚未返回的进房 Promise 仍在原生队列中串行处理。
 
 ## 最小真机验收
 
