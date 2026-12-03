@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T08:49:25Z",
-  "updated_at": "2026-12-03T10:59:56Z",
+  "updated_at": "2026-12-03T11:15:10Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -23,9 +23,9 @@
     },
     "CHANGELOG.md": {
       "role": "index",
-      "sha256": "de22cab92580d10539fce06621f4ab49d65c09bb7c83c09c090d4dac01c525fb",
-      "size": 6104,
-      "normalized_sha256": "de22cab92580d10539fce06621f4ab49d65c09bb7c83c09c090d4dac01c525fb"
+      "sha256": "fa8cdeb7b773745d553b9b9ed6388381d9b791d04e82470615dc8f8e8de45f3d",
+      "size": 6039,
+      "normalized_sha256": "fa8cdeb7b773745d553b9b9ed6388381d9b791d04e82470615dc8f8e8de45f3d"
     },
     "GycLiveNative.podspec": {
       "role": "index",
@@ -41,15 +41,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "e60309bb81c2d0df15a5663fc4045a4853e60db4e0626c194d5d903a58006442",
-      "size": 22930,
-      "normalized_sha256": "e60309bb81c2d0df15a5663fc4045a4853e60db4e0626c194d5d903a58006442"
+      "sha256": "7e07e753ffb1e54f015dfab83e31da60a1934ac6790766f69be223108840d4c3",
+      "size": 22917,
+      "normalized_sha256": "7e07e753ffb1e54f015dfab83e31da60a1934ac6790766f69be223108840d4c3"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "c6524fb31410f3c02e293211d1b4ccd67fb7dd99b46ca48ff339e8cda86b20dc",
-      "size": 65411,
-      "normalized_sha256": "c6524fb31410f3c02e293211d1b4ccd67fb7dd99b46ca48ff339e8cda86b20dc"
+      "sha256": "082f8741f27335a2c8a3429e567d5ba925f38d163cecee62bcf5e373d3474bd9",
+      "size": 65497,
+      "normalized_sha256": "082f8741f27335a2c8a3429e567d5ba925f38d163cecee62bcf5e373d3474bd9"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -119,9 +119,9 @@
     },
     "docs/接入指南.md": {
       "role": "index",
-      "sha256": "4e72a61898b3bcab7e0e474ba508be42c36c54c355c58c0cf9cede50284203b8",
-      "size": 21764,
-      "normalized_sha256": "4e72a61898b3bcab7e0e474ba508be42c36c54c355c58c0cf9cede50284203b8"
+      "sha256": "183a7b1c9a6fb365455b05b402e557df99ff016ba7cf2b2f247257f4be1d3a64",
+      "size": 21733,
+      "normalized_sha256": "183a7b1c9a6fb365455b05b402e557df99ff016ba7cf2b2f247257f4be1d3a64"
     },
     "docs/直播房间配置与弹层.md": {
       "role": "index",
@@ -718,9 +718,9 @@
     },
     "ohos/live-native/CHANGELOG.md": {
       "role": "index",
-      "sha256": "f3f544b8df84808084601c66cccb7a3b1c4ecbc1b70d251158f718c64cf8f000",
-      "size": 3935,
-      "normalized_sha256": "f3f544b8df84808084601c66cccb7a3b1c4ecbc1b70d251158f718c64cf8f000"
+      "sha256": "4e1af607d6c57c104ad6b351208d8129739c25c53f84d646222a6abf06881d70",
+      "size": 3914,
+      "normalized_sha256": "4e1af607d6c57c104ad6b351208d8129739c25c53f84d646222a6abf06881d70"
     },
     "ohos/live-native/Index.ets": {
       "role": "index",
@@ -736,9 +736,9 @@
     },
     "ohos/live-native/README.md": {
       "role": "index",
-      "sha256": "d01f510fea5db4d687b35c47b77199c83a3ef6c84d7b0c63a783ded52cbc8219",
-      "size": 10656,
-      "normalized_sha256": "d01f510fea5db4d687b35c47b77199c83a3ef6c84d7b0c63a783ded52cbc8219"
+      "sha256": "d7ace1d04701aadbb2fd74685b1e5901710af5650157734e57f1f10bf2ae1213",
+      "size": 10491,
+      "normalized_sha256": "d7ace1d04701aadbb2fd74685b1e5901710af5650157734e57f1f10bf2ae1213"
     },
     "ohos/live-native/build-profile.json5": {
       "role": "index",

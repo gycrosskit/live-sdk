@@ -1,6 +1,6 @@
 # 鸿蒙观看接线（RC）
 
-当前版本及发布边界统一见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。本包版本为 `1.1.9`，当前为未发布候选。
+本包版本为 `1.1.9`，通过 GYCrossKit OHPM 私仓分发。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
 `@gycrosskit/live-native@1.1.9` 配套 Maven `live-core` / `live-kuikly:1.1.9`。完整观看和静音预览统一由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
 
@@ -15,7 +15,7 @@ ohpm install @gycrosskit/live-native@1.1.9
 ```
 
 
-当前源码候选精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。当前源码 Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
+本版本精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
 
 在宿主原有外部 View 注册回调中追加以下注册，保留其他组件已有注册。组件自己的 `createArkUIView()` 创建 ArkUI 节点，宿主无需另接 Builder：
 
@@ -42,7 +42,7 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 消息使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 
-本轮不开放连麦、PK、开播；原始 IM 由组件 GycLiveModule 按调用方群白名单投递，业务消息解析留宿主。本地未发布候选已接关注/粉丝和业务点赞 reporter；关注复用公共状态机，成功点赞批次由挂载前注入的 `KuiklyLiveView.likeReporter` 交给宿主。本候选保留 1.1.8 的混流系统 PiP 与原生弹幕增量，编译与设备验收分别记录。播放器错误发布 `playbackError`，不把普通断流当作真实关播。
+本版本不开放连麦、PK、开播。原始 IM 由组件 GycLiveModule 按调用方群白名单投递，业务消息由宿主解析。关注复用公共状态机，成功点赞批次由挂载前注入的 `KuiklyLiveView.likeReporter` 交给宿主。保留 1.1.8 的混流系统 PiP 与原生弹幕增量。播放器错误发布 `playbackError`。
 
 ## 原生桥的按需观众名单
 

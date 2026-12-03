@@ -7,7 +7,7 @@ AGENTS.md[SW8S]: F:约束直播评审、会话与账号归属及AOCI认知维护
 CHANGELOG.md[SV5T]: F:记录直播组件Maven与原生渠道版本变更 | R:code:README.md | A:- | S:1.1.9恢复Android和iOS原播放及腾讯依赖，保留鸿蒙PiP，加入单次名单查询、后台编码和Android共享Store结算保护。
 GycLiveNative.podspec[FV8T]: F:声明iOS15静态直播Pod的默认Core与可选Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:GycLiveNative | S:Core精确锁AtomicX与RoomEngine4.3.9、IM9.1.7818、LiteAV13.5.21355。Renderer不带Core或腾讯。
 LICENSE[SG3M]: F:声明Apache2.0许可、再分发义务与免责条款 | R:- | A:- | S:-
-README.md[SI8M]: F:概览三端直播产品、宿主安装和渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:候选1.1.9的Android与iOS使用LiveCoreView，鸿蒙保留AtomicPlayer混流PiP，各渠道发布和真机按实际回执验收。
+README.md[SI8M]: F:概览三端直播产品、宿主安装和渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:1.1.9的Android与iOS使用LiveCoreView，鸿蒙保留AtomicPlayer混流PiP，Kuikly可按显式协议启用单独人数和增量，各渠道发布和真机按实际回执验收。
 build.gradle.kts[FV6T]: F:统一Maven group、默认版本1.1.9及Apache POM许可 | R:code:settings.gradle.kts | A:- | S:发布通过VERSION覆盖默认值。根只聚合，各产品独立发布变体。
 consumer-rules.pro[FV6T]: F:精确忽略未使用TUICore Push类型及Parcelize二进制注解缺失 | R:code:live-core/build.gradle.kts | A:- | S:不忽略Gson或整个包，其他R8缺失类仍阻断
 gradle.properties[FV3T]: F:配置Gradle内存与AndroidX及非传递资源常量 | R:- | A:- | S:-
@@ -185,7 +185,7 @@ hvigor-config.json5[FV4T]: F:固定OHOS构建模型26与执行/日志配置入�
 CHANGELOG.md[SV5T]: F:记录鸿蒙HAR与OHPM的直播能力变更 | R:code:ohos/live-native/README.md | A:- | S:1.1.9提供独立人数、单次名单和弹幕增量。独立混流SURFACE及原腾讯依赖延续。
 Index.ets[EI7T]: F:导出OHOS直播client/View/Module及ArkUI创建入口 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,GycLiveView,createGycLiveView,KuiklyRenderBaseView,GycLiveModule | S:不导出内部NativeLiveSession为宿主业务状态机
 LICENSE[SG3M]: F:随直播HAR分发Apache2.0许可与免责条款 | R:code:LICENSE | A:- | S:-
-README.md[SI9T]: F:定义鸿蒙观看、混流PiP、身份与Kuikly接入 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:- | S:开名单每次查询一次、带号返回，闭合撤销、SDK查询排队；人数独立，旧快照兼容。旧退房结果回报旧调用方，下一房重新核验身份。
+README.md[SI9T]: F:定义鸿蒙观看、混流PiP、身份与Kuikly接入 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:- | S:1.1.9由GYCrossKit OHPM私仓分发。开名单每次查询一次、带号返回，关闭撤销、SDK查询排队；人数独立，旧快照兼容。旧退房结果回报旧调用方，下一房重新核验身份。
 build-profile.json5[FV3T]: F:声明直播HAR的stageMode与默认Harmony目标 | R:code:ohos/build-profile.json5 | A:- | S:-
 hvigorfile.ts[EV3T]: F:为原生直播模块启用官方harTasks | R:code:ohos/live-native/build-profile.json5 | A:- | S:-
 oh-package.json5[FV8T]: F:声明鸿蒙直播HAR1.1.9入口和腾讯及Renderer依赖 | R:code:ohos/live-native/Index.ets | A:- | S:固定AtomicX5.3.6、IM9.1.7834、LiteAV13.6.9323、Renderer2.29.1；区分SDK与组件代码许可。
