@@ -93,7 +93,7 @@ class RendererContractTest(unittest.TestCase):
                 verify_lock(invalid)
 
     def test_default_core_lock_keeps_sdk_without_renderer(self):
-        valid = "PODS:\n  - GycLiveNative/Core (1.1.9)\n  - AtomicXCore (4.3.9)\n  - RTCRoomEngine/Professional (4.3.9)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7818)\n  - TXLiteAVSDK_Professional (13.5.21355)\n"
+        valid = "PODS:\n  - GycLiveNative/Core (1.1.10)\n  - AtomicXCore (4.3.9)\n  - RTCRoomEngine/Professional (4.3.9)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7818)\n  - TXLiteAVSDK_Professional (13.5.21355)\n"
         verify_core_lock(valid)
         for invalid in (valid.replace("/Core", "/Renderer"), valid + "  - OpenKuiklyIOSRender (2.29.1)\n",
                         valid.replace("9.1.7818", "9.1.0"), valid.replace("4.3.9", "5.3.6")):

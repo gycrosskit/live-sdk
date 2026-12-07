@@ -513,7 +513,7 @@ export class NativeLiveSession {
         this.diagnostic('BARRAGE_RESULT', 'FAILED', 'OHOS_BARRAGE_STORE', generation, id,
           Number.isInteger(code) ? code : undefined);
       }
-      throw error;
+      return Promise.reject(error);
     }
     this.diagnostic('BARRAGE_RESULT', 'SUCCEEDED', 'OHOS_BARRAGE_STORE', generation, id);
     if (!this.valid()) throw new Error('Session released');
