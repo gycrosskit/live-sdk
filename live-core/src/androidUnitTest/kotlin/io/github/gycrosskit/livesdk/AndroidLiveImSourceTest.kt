@@ -12,13 +12,31 @@ class AndroidLiveImSourceTest {
         override fun remove(listener: V2TIMGroupListener) { if (failRemoveGroup) error("mock remove failure"); groups -= listener; removed++ }
         override fun remove(listener: V2TIMSDKListener) { accounts -= listener; removed++ }
     }
-    private class Observer : LiveImObserver {
+    private class Observer : LiveImObserver, LiveDiagnosticObserver {
         val events = mutableListOf<String>()
+        val diagnostics = mutableListOf<LiveDiagnosticEvent>()
+        override fun onLiveDiagnostic(event: LiveDiagnosticEvent) { diagnostics += event }
         override fun onRestCustomData(groupId: String, payload: String) { events += payload }
         override fun onCurrentUserRemoved(groupId: String, operatorUserId: String) { events += "removed:$operatorUserId" }
         override fun onGroupDismissed(groupId: String) { events += "dismissed" }
         override fun onKickedOffline() { events += "offline" }
         override fun onUserSigExpired() { events += "expired" }
+    }
+    @Test fun connectionDiagnosticsBelongToTheCurrentListenerAndDoNotContainSdkText() {
+        val sdk = Sdk(); val source = AndroidLiveImSource(sdk); val first = Observer(); val next = Observer()
+        source.connect(setOf("room"), first)
+        val old = sdk.accounts.single()
+        old.onConnecting(); old.onConnectFailed(6012, "secret-token")
+        assertEquals(listOf(LiveDiagnosticState.CONNECTING, LiveDiagnosticState.FAILED), first.diagnostics.map { it.state })
+        assertEquals(6012, first.diagnostics.last().code)
+        source.connect(setOf("room"), next)
+        old.onConnectSuccess()
+        assertTrue(next.diagnostics.isEmpty()); assertEquals(2, first.diagnostics.size)
+        val current = sdk.accounts.single()
+        current.onConnecting(); current.onConnectSuccess()
+        assertNotEquals(first.diagnostics.first().instanceId, next.diagnostics.first().instanceId)
+        source.close(); current.onConnectFailed(1, "late-secret")
+        assertEquals(2, next.diagnostics.size)
     }
     @Test fun oldGenerationAndForeignGroupCannotDeliverAndTerminalIsIdempotent() {
         val sdk = Sdk(); val source = AndroidLiveImSource(sdk); val first = Observer(); val second = Observer()

@@ -1,5 +1,14 @@
 # 更新记录
 
+## 1.1.10（Maven / iOS Git Pod / OHPM，发布候选）
+
+- 新增独立可选的直播诊断观察接口；Kuikly 通过 `diagnosticProtocol=diagnostic-v1` 启用，旧构造、业务回调和默认事件协议保留。
+- 记录 Android 实际 View attach、iOS UIKit mount 及鸿蒙混流输出绑定的实例与代次。当前三端观看路径均缺少可归属输出的首帧来源，明确报告 `FIRST_FRAME/UNAVAILABLE`。
+- 弹幕新增随机操作号关联，真实 SDK 回执保留发送时代次和数字码；不透传消息、账号、凭据或厂商文本。原 Bool/message 回执不变。
+- 鸿蒙使用 Promise 拒绝透传 SDK 原始失败值，避免任意类型 `throw` 被 ArkTS 编译器拒绝；保留 null/undefined 拒绝行为。
+- 复用三端已有唯一 IM listener 观察真实连接回调；iOS 提供独立可选桥协议，由宿主 adapter 显式转发。保持播放器、关注快照、账号所有权与释放策略。
+- 新增诊断模型、Kuikly 解码、Android IM、Swift listener 与鸿蒙回归；发布制品、远程消费和真机业务分别验收。
+
 ## 1.1.9（Maven / iOS Git Pod / OHPM）
 
 - Android、iOS 完整看播与静音预览恢复 `LiveCoreView` 及升级前的腾讯 SDK。鸿蒙沿用 1.1.8 的腾讯依赖和混流画中画收尾逻辑。

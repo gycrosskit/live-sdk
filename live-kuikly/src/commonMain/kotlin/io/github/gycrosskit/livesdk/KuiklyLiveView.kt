@@ -56,6 +56,16 @@ class KuiklyLiveView : DeclarativeBaseView<KuiklyLiveAttr, KuiklyLiveEvent>() {
         }
     }
 
+    /** operationId 为宿主生成的随机 UUID（可带短前缀），用于把可选诊断关联到同一次发送。 */
+    fun sendBarrage(message: String, operationId: String, callback: (Boolean, String) -> Unit) {
+        performTaskWhenRenderViewDidLoad {
+            renderView?.callMethod("sendBarrage", JSONObject().put("message", message).put("operationId", operationId).toString()) {
+                val result = it as? JSONObject
+                callback(result?.optBoolean("success") == true, result?.optString("message").orEmpty())
+            }
+        }
+    }
+
     /** 原生节点就绪后记录一次当前观看会话点赞。 */
     fun like() = command("like")
     /** 切换主播关注目标，采用原生共用状态机的在途门禁。 */

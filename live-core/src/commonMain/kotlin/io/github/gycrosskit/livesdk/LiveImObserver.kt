@@ -37,6 +37,7 @@ internal class LiveImBindingGate {
     fun connect(groupIds: Set<String>, observer: LiveImObserver): Binding =
         Binding(groupIds.map(String::trim).filter(String::isNotEmpty).toSet(), observer).also { current.value = it }
     fun accepts(binding: Binding, groupId: String): Boolean = current.value === binding && groupId in binding.groupIds
+    fun accepts(binding: Binding): Boolean = current.value === binding
     fun takeTerminal(binding: Binding): LiveImObserver? = if (current.compareAndSet(binding, null)) binding.observer else null
     fun disconnect() { current.value = null }
 }

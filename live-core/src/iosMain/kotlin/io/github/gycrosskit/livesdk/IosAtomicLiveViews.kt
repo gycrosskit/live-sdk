@@ -71,6 +71,7 @@ class IosAtomicAudienceView(
     private val listener: AtomicAudienceListener,
     private val likeReporter: LiveLikeReporter,
 ) : LiveAudienceCommands {
+    private val diagnostics = LiveDiagnosticEmitter { if (resourcesReleased) null else listener as? LiveDiagnosticObserver }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val snapshotStore = LiveAudienceSnapshotStore(liveId)
     private val roomInfoController = LiveHostFollowController(
@@ -323,19 +324,32 @@ class IosAtomicAudienceView(
         view.autoresizingMask = platform.UIKit.UIViewAutoresizingFlexibleWidth or
             platform.UIKit.UIViewAutoresizingFlexibleHeight
         host.addSubview(view)
+        diagnostics.bound(LiveDiagnosticSource.IOS_UIKIT_MOUNT)
     }
 
     private fun ownsJoinedSession(): Boolean = sessionGranted && session.isJoined && nativeView != null
 
-    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) {
+    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) = sendBarrage(message, null, onFinished)
+
+    fun sendBarrage(message: String, operationId: String?, onFinished: (Boolean, String) -> Unit) {
+        val operation = diagnostics.operationId(operationId)
+        val renderGeneration = diagnostics.generation
+        fun observed(success: Boolean, code: Int? = null) {
+            if (operation == null) return
+            if (!resourcesReleased && ownsJoinedSession()) diagnostics.emit(LiveDiagnosticKind.BARRAGE_RESULT,
+                if (success) LiveDiagnosticState.SUCCEEDED else LiveDiagnosticState.FAILED,
+                LiveDiagnosticSource.IOS_BARRAGE_STORE, code, operation, renderGeneration)
+        }
         if (resourcesReleased || !ownsJoinedSession()) { onFinished(false, "Not ready"); return }
         bridge.sendBarrage(message, object : IosLiveOperationCallback {
             override fun onSuccess() {
                 val current = !resourcesReleased && ownsJoinedSession()
+                observed(current)
                 onFinished(current, if (current) "" else "Released")
             }
 
             override fun onFailure(code: Int, message: String) {
+                observed(false, code)
                 AtomicAudienceRuntimeRegistry.warning(
                     "iOS AtomicX 弹幕发送失败，liveId=$liveId, code=$code, message=$message",
                 )

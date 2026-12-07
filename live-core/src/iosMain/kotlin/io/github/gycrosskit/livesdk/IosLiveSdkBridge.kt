@@ -234,6 +234,11 @@ interface IosLiveImObserver {
     fun onUserSigExpired()
 }
 
+/** 可选桥合同；宿主 Swift adapter 需转发原生连接观察，旧 adapter 缺字段时保持未知。 */
+interface IosLiveImConnectionObserver {
+    fun onLiveImConnection(instanceId: String, generation: Long, state: String, code: Int?)
+}
+
 /**
  * iosApp 对 AtomicXCore 的唯一桥接边界。
  *

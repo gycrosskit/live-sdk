@@ -4,11 +4,11 @@
 .gitattributes[FC4T]: F:固定文本LF检出以稳定跨平台AOCI字节指纹 | R:- | A:- | S:-
 .gitignore[FC4T]: F:隔离构建、原厂调研包与机器专属Codex配置 | R:- | A:- | S:Git忽略不等于AOCI Scope排除，厂商HAR不进入公开产物
 AGENTS.md[SW8S]: F:约束直播评审、会话与账号归属及AOCI认知维护 | R:code:README.md | A:- | S:prepared与ownsRuntime分开，release不可提前放行共享Store；PiP受理不当作实际浮窗
-CHANGELOG.md[SV5T]: F:记录直播组件Maven与原生渠道版本变更 | R:code:README.md | A:- | S:1.1.9恢复Android和iOS原播放及腾讯依赖，保留鸿蒙PiP，加入单次名单查询、后台编码和Android共享Store结算保护。
-GycLiveNative.podspec[FV8T]: F:声明iOS15静态直播Pod的默认Core与可选Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:GycLiveNative | S:Core精确锁AtomicX与RoomEngine4.3.9、IM9.1.7818、LiteAV13.5.21355。Renderer不带Core或腾讯。
+CHANGELOG.md[SV5T]: F:记录直播组件Maven与原生渠道版本变更 | R:code:README.md | A:- | S:1.1.10为可选诊断发布候选，新增真实绑定代次、弹幕关联与IM连接观察，首帧不可用；保留1.1.9播放和历史记录。
+GycLiveNative.podspec[FV8T]: F:声明iOS15静态直播Pod1.1.10的默认Core与可选Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:GycLiveNative | S:Git来源绑定native版本标签；Core精确锁AtomicX与RoomEngine4.3.9、IM9.1.7818、LiteAV13.5.21355。Renderer不带Core或腾讯。
 LICENSE[SG3M]: F:声明Apache2.0许可、再分发义务与免责条款 | R:- | A:- | S:-
-README.md[SI8M]: F:概览三端直播产品、宿主安装和渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:1.1.9的Android与iOS使用LiveCoreView，鸿蒙保留AtomicPlayer混流PiP，Kuikly可按显式协议启用单独人数和增量，各渠道发布和真机按实际回执验收。
-build.gradle.kts[FV6T]: F:统一Maven group、默认版本1.1.9及Apache POM许可 | R:code:settings.gradle.kts | A:- | S:发布通过VERSION覆盖默认值。根只聚合，各产品独立发布变体。
+README.md[SI8M]: F:概览三端直播产品、1.1.10候选接入和渠道验收边界 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:候选坐标用于发布后安装，未声明远程消费通过；三端首帧均不可用，组件IM证据不覆盖App独立入口。历史实测不代算新版本。
+build.gradle.kts[FV6T]: F:统一Maven group、默认版本1.1.10与Apache POM许可 | R:code:settings.gradle.kts | A:- | S:VERSION环境变量覆盖默认值；根只聚合，各产品独立发布变体。
 consumer-rules.pro[FV6T]: F:精确忽略未使用TUICore Push类型及Parcelize二进制注解缺失 | R:code:live-core/build.gradle.kts | A:- | S:不忽略Gson或整个包，其他R8缺失类仍阻断
 gradle.properties[FV3T]: F:配置Gradle内存与AndroidX及非传递资源常量 | R:- | A:- | S:-
 gradlew[EV4S]: F:解析Unix Java环境及跨系统路径并启动Gradle Wrapper | R:code:gradle/wrapper/gradle-wrapper.properties | A:- | S:-
@@ -22,11 +22,11 @@ settings.gradle.kts[FV7T]: F:注册core/Kuikly/room-core并限定腾讯Kuikly与
 M19验证记录.md[SQ6T]: F:保留早期共享身份、发布元数据修复和rc.2至rc.6渠道验收记录 | R:code:docs/共享腾讯身份.md | A:- | S:JitPack状态ok不等于全部文件可用；旧标签与缺失项保留，不以本地消费代替远程
 RC迁移说明.md[SV6T]: F:说明移除旧CMP与新增OHOS观看的历史RC迁移边界 | R:code:README.md | A:- | S:旧CMP调用不能只换版本升级；新版本与原生渠道按各自冻结收据验收
 共享腾讯身份.md[SI9T]: F:规定Live与客服共享IM的own/borrow身份、SDKAppId与串行清理合同 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAccountOwnership.kt | A:- | S:真实IM和facade共同核身份，异步资料不参与认证；借用不注销；宿主共用executionMutex但各自Tasks，不持锁等待旧任务
-功能与平台差异.md[SI8M]: F:维护播放器差异、跨桥互动、账号、PiP与验收边界 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:delta-v1保留旧协议及独立终态。鸿蒙混流PiP切独立SURFACE，恢复绑定当前全屏节点。
+功能与平台差异.md[SI8M]: F:维护播放器、互动、账号、PiP及1.1.10诊断来源差异 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:诊断实现提交8713976不等于新渠道通过；首帧不由PLAYING或绑定推断。弹幕捕获操作号与渲染代次，OHOS观察开关创建时读取且不触发重建。
 完整源码审查.md[SQ6S]: F:保存历史全生产源码审查、PiP及Android布局/快照修复与渠道证据 | R:code:docs/功能与平台差异.md | A:- | S:当前文件导航由AOCI维护；旧CMP/鸿蒙排除结论有固定日期，历史远程版本不代算新候选
-开发与验证.md[SV8M]: F:定义生产编译、定向回归、原生链接与独立消费入口 | R:code:scripts/build.sh,code:scripts/verify.sh | A:- | S:普通compile不串测试。Android精确检查实际解析AtomicX、RoomEngine、IM和LiteAV；源码、制品及真机分别留证。
-接入指南.md[SI8M]: F:定义宿主账号、原生节点、iOS薄桥及释放和PiP接线 | R:code:docs/共享腾讯身份.md,code:GycLiveNative.podspec | A:- | S:Android超时后保持旧SDK占用直到回执，排队请求独立超时。iOS有限等待，展示后台编码，Core和Renderer用同一标签。
-直播房间配置与弹层.md[SI8T]: F:规定SDK中立live-room-core的配置归属、队列语义和独立消费合同 | R:code:live-room-core/build.gradle.kts,code:scripts/maven-publications.py | A:- | S:保留包名且配置不扩能力/权限；room/revision拒旧快照；当前清单19项，历史须用原Tag脚本，不修改冻结字节
+开发与验证.md[SV8M]: F:定义生产编译、诊断定测、原生链接及1.1.10独立消费入口 | R:code:scripts/build.sh,code:scripts/verify.sh,code:verification/diagnostics/verify.py,code:verification/diagnostics/verify-swift.sh | A:- | S:CI248仅8713976的Android/iOS编译通过，Harmony任意throw失败后修为Promise拒绝透传，须新SHA重验。替身、SDK编译、发布消费和设备分别留证。
+接入指南.md[SI8M]: F:定义1.1.10宿主安装、原生节点、诊断与释放接线 | R:code:docs/共享腾讯身份.md,code:GycLiveNative.podspec,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:- | S:Core与Renderer同native-1.1.10候选标签，坐标不代发布回执。先设诊断协议再挂载，Long sendId另映射UUID；iOS显式适配可选IM协议。
+直播房间配置与弹层.md[SI8T]: F:规定SDK中立房间配置与弹层归属及1.1.10独立消费合同 | R:code:live-room-core/build.gradle.kts,code:scripts/maven-publications.py | A:- | S:1.1.3历史消费不证明新候选；保留包名和行为，配置不扩权限，room/revision拒旧快照。当前19项发布清单，旧Tag使用原脚本。
 腾讯鸿蒙AtomicPlayer问题反馈.md[SI7T]: F:保留脱敏AtomicPlayer黑屏复现、TRTC对照及建房参数定位与回归条件 | R:code:docs/功能与平台差异.md | A:- | S:全进程首帧不能证明指定播放器成功；公开材料不含UserSig/真实房间与签名，临时TRTC绕行不当正式方案
 腾讯鸿蒙直播SDK调研.md[SI6S]: F:保存5.1.0协议缺口调查和5.2.2新增直播API的历史证据 | R:code:docs/功能与平台差异.md | A:- | S:不得用旧包缺口外推新版本，也不能由liveId猜TRTC房间/URL/权限；业务成员与媒体进房需分别验证
 验证记录.md[SQ6T]: F:保存早期源码、真实SDK链接、Git Pod与Maven消费验收历史 | R:code:docs/开发与验证.md | A:- | S:旧OHOS排除及CMP结果按日期解释，编译/替身/发布不表示设备音画或账号业务通过
@@ -42,10 +42,10 @@ gradle-wrapper.properties[FV5T]: F:固定官方Gradle8.11.1分发与Wrapper缓�
 AtomicXAudienceInteractionSession.swift[IM8M]: F:持有Swift互动Store并转换人数、一次性名单结果、弹幕和成员事件 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:bind,reset,sendBarrage,sendLike,setAudienceListSubscribed | S:按需模式关闭持续名单监听，人数读SDK标量；名单完成后才发布，串行fetch防止旧数据冒充新结果。legacy仍合并人数和名单。
 AtomicXPreviewSession.swift[II8T]: F:用LiveCoreView管理Main静音预览 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:makeView,release,stop | S:预览不正式进房。当前View和房间双重校验；延后事件交付直到宿主有机会绑定返回的View。
 GycLiveClient+Account.swift[II9S]: F:实现Swift腾讯身份准备、资料更新及权限受限的注销 | R:code:ios/Sources/GycLiveNative/LiveAccountOwnership.swift,code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:isLoggedInAs,login,logout,updateProfile | S:认证校验实际IM、SDK、操作代次及AppId。仅自有SDK成功注销才重置原生观看门禁；借用身份不注销或重置未结算会话。
-GycLiveClient+LiveIm.swift[IM8T]: F:为当前白名单群注册独占Swift IM监听并交付原始UTF8及账号终态 | R:code:ios/Sources/GycLiveNative/GycLiveContracts.swift | A:connectLiveIm,disconnectLiveIm,currentUserId | S:Listener身份隔离重连；被踢按实际用户核对；终态先撤监听再通知，业务payload由宿主解析
+GycLiveClient+LiveIm.swift[IM8S]: F:为当前白名单群复用Swift独占IM监听并可选交付连接诊断 | R:code:ios/Sources/GycLiveNative/GycLiveContracts.swift | A:connectLiveIm,disconnectLiveIm,currentUserId | S:Main校验listener身份后递增实际connecting代次；success与failed保留同代，仅数字码不透传厂商文本。终态先撤监听再通知。
 GycLiveClient+PictureInPicture.swift[IH8S]: F:通过TUIRoomEngine实验入口提交当前观看的系统PiP请求 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:enterPictureInPicture,enableBackgroundPictureInPicture,disableBackgroundPictureInPicture | S:需View挂窗；serial、generation与liveID拒绝旧响应。受理不发布actual=true；横竖画布1280x720/720x1280。
 GycLiveClient.swift[II9L]: F:管理Swift账号、LiveCoreView观看与预览、互动命令和名单查询 | R:code:ios/Sources/GycLiveNative/LiveAudienceRoomTransition.swift,code:ios/Sources/GycLiveNative/AtomicXAudienceInteractionSession.swift | A:GycLiveClient.shared,makeAudienceView,releaseAudienceView,setAudienceListSubscribed | S:Main同步返回View，旧离房结算后提交新进房；旧回执按View与代次隔离。启用按需模式时仅每次打开查名单一次。
-GycLiveContracts.swift[LI8S]: F:声明脱离腾讯类型的Swift播放、互动、IM和日志协议 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:GycLiveOperationCallback,GycAudiencePlayerObserver,GycAudienceCountObserver,GycLiveImObserver,GycLivePreviewObserver | S:房间资料从进房回执取得。独立人数为可选协议；时间戳为Unix秒，sequence不可单独去重。
+GycLiveContracts.swift[LI8S]: F:声明脱离腾讯类型的Swift播放、互动、IM和日志协议 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:GycLiveOperationCallback,GycAudiencePlayerObserver,GycLiveImObserver,GycLiveImConnectionObserver,GycLivePreviewObserver | S:连接诊断为独立可选协议，旧观察者无需新增实现；仅受控state、UUID和数字码，不能据此证明登录或入群。
 LiveAccountOwnership.swift[DI9T]: F:纯策略判定Swift腾讯身份复用、初始化、重置或拒绝及真实注销权限 | R:code:ios/Sources/GycLiveNative/GycLiveClient+Account.swift | A:liveAccountPreparationAction,liveOwnsActualIdentity | S:prepared不等于owner；实际用户与已知AppId均匹配才拥有，foreign或借用冲突拒绝接管
 LiveMainThread.swift[RW7T]: F:为SDK回调提供MainActor异步派发及轻量同步查询桥 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift | A:run,syncOnMainActor | S:同步桥只能轻量创建View或读状态，不承载阻塞网络文件任务
 LiveAudienceRoomTransition.swift[II9S]: F:串行结算Swift共享Store的进房、离房与切房 | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveNative/LiveMainThread.swift | A:join,finishJoin,release,waitForRelease,resetAfterLogout | S:Main仅保留最新替换请求。旧进房超时最多发一次清理，离房成功失败或超时后均允许下一房；旧错误给旧释放回调，迟到代次不能触发全局清理。
@@ -60,10 +60,10 @@ build.gradle.kts[FV7T]: F:发布无UI直播Core并配置Android厂商及Gson运�
 AndroidManifest.xml[FH4T]: F:声明Android原生观看查询网络状态权限 | R:code:live-core/build.gradle.kts | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/===
-AndroidLiveImSource.kt[IM9T]: F:串行注册Android群/账号监听并过滤旧绑定与异群原始消息 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveImObserver.kt | A:AndroidLiveImSource,connect,disconnect,close | S:终态先撤权再解绑并通知一次；SDK终态入口截住解绑Exception，失败handle留待重试，主动清理仍可报告失败；不初始化或登录SDK
-AndroidLiveNativeSession.kt[EI8T]: F:向原生宿主提供固定房间观看、静音预览和互动命令 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicLivePreviewController.kt | A:AndroidLiveAudienceSession,AndroidLivePreviewSession,setAudienceListRequest | S:Main操作，名单一次查询带请求号，关闭时撤销结果。释放后不可复用，PiP受理不是实际可见。
+AndroidLiveImSource.kt[IM9S]: F:串行注册Android群及账号监听并可选观察真实IM连接结果 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveImObserver.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:AndroidLiveImSource,connect,disconnect,close | S:诊断复用唯一SDK listener且锁内校验旧绑定；终态先撤权一次，解绑失败保留handle供重试。不初始化或登录SDK。
+AndroidLiveNativeSession.kt[EI8T]: F:向原生宿主提供固定房间观看、预览和可关联弹幕命令 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt | A:AndroidLiveAudienceSession,AndroidLivePreviewSession,sendBarrage,setAudienceListRequest | S:保留旧弹幕签名，新增操作号不改变原文和业务回执；Main操作且释放不可复用。PiP受理不是实际可见。
 AndroidLiveSdkRuntime.kt[RI8T]: F:提供Android账号可播放StateFlow门禁及全局预览停止入口 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicLivePreviewController.kt | A:updateSessionReady,stopActivePreview,stopActivePreviewAndAwait | S:ready不是进房成功；Main同步停止后台会拒绝，Renderer协程用await等待detach完成
-AtomicAudienceView.kt[II9L]: F:接合Android LiveCoreView、互动Store以及共用观看会话 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicLivePreview.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:AtomicAudienceView,nativeView,snapshots,release,setAudienceListRequest | S:旧SDK写共享Store后才通知应用，超时仍等待回执。按需名单只读SDK成功后的本代结果，串行等待旧fetch。人数独立，老协议仍连续合并。
+AtomicAudienceView.kt[II9L]: F:接合Android LiveCoreView、互动Store与共用观看及可选诊断 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:AtomicAudienceView,nativeView,snapshots,release,sendBarrage,setAudienceListRequest | S:只有实际attach报告绑定，getter不算；首帧不可用。弹幕SDK回执捕获提交时代次与操作号，释放不发诊断。旧SDK回执未结算不提前释放共享Store。
 AtomicLikeController.kt[IM8T]: F:适配LikeStore并复用公共批处理合并点赞与效果事件 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveLikeBatcher.kt | A:bind,like,release | S:SDK成功按提交时房间/账号上报包括离房尾批；跨房异常重绑丢旧批次，不以动效当业务ACK
 AtomicLivePreview.kt[II8T]: F:管理Android LiveCoreView列表静音预览及状态观察 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicLivePreviewController.kt,code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt | A:AtomicLiveCorePreviewPlayback,start,stopAndDetach | S:预览不正式进房；停预览也销毁View并撤销Store观察，避免释放后的老节点仍收到回调。
 AtomicMainThread.kt[RW7T]: F:统一Android SDK回调的Main调度和同步线程断言 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicXSession.kt | A:run,post,checkMainThread | S:post始终排队避免SDK同步重入，run在Main立即执行
@@ -77,7 +77,7 @@ strings.xml[FL4T]: F:提供Android观看失败、超时及互动提示英文资�
 strings.xml[FL4T]: F:提供Android观看失败、超时及互动默认中文资源 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/androidUnitTest/kotlin/io/github/gycrosskit/livesdk/===
-AndroidLiveImSourceTest.kt[TI8T]: F:验证IM异群/旧绑定/终态去重与部分注册、失败撤回重试 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveImSource.kt | A:AndroidLiveImSourceTest | S:真实生产监听配注册替身；解绑失败时SDK终态正常返回且只通知一次，旧回调仍失效，保留失败handle供主动关闭重试
+AndroidLiveImSourceTest.kt[TI8T]: F:验证IM旧绑定、终态去重、失败撤回和可选连接数字码 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveImSource.kt | A:AndroidLiveImSourceTest | S:生产监听配注册边界替身；重连旧listener不能送诊断，新listener拥有新UUID。解绑失败仍只通知一次，保留handle重试。
 AtomicXSessionValidationTest.kt[TI7T]: F:用后台调用与Main排空验证无效账号凭据立即同步失败 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicXSession.kt | A:AtomicXSessionValidationTest | S:失败不得留下Main任务或调用SDK，Robolectric不证明云认证
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/===
@@ -87,16 +87,17 @@ AtomicAudienceSession.kt[DW9M]: F:串行共享观看Store的进离房、终态�
 AtomicAudienceSessionCoordinator.kt[RW9S]: F:以对象token串行共享Store的完整观看队列和最新预览等待 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:AtomicAudienceSessionCoordinator,acquire,release,acquirePreview,cancelPreview | S:等待15秒各自超时。只有当前owner可释放队列，旧token不得停新房。完整观看优先于最新预览。
 AtomicLivePreviewController.kt[DW9M]: F:管理Main静音预览激活、页面可见、共享会话等待和迟回调失效 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSessionCoordinator.kt | A:AtomicLivePreviewController,AtomicLivePreviewPlayback,AtomicLivePreviewRuntime,AtomicAudienceLivePreviewStartGate | S:active与STARTED同时满足才播，需等完整观看本地释放。停止撤申请并同步detach，generation拒旧回调；release终态，Main同步停止与后台await不能互等。
 LiveAccountOwnership.kt[DI9T]: F:判定腾讯身份复用、初始化、重置和拒绝及实际runtime所有权 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicXSession.kt | A:liveAccountPreparationAction,liveOwnsActualIdentity | S:prepared不授注销权；实际用户与已知SDKAppId均一致才是owner，借用不同身份/AppId不得接管
-LiveAudiencePlatform.kt[LI8T]: F:定义ArkTS等原生边界的观看命令和中立事件协议 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt | A:LiveAudiencePlatform,LiveAudiencePlatformObserver | S:事件和命令在Main串行。增量人数独立于名单大小；旧观察者仍可消费合并名单回调。
+LiveAudiencePlatform.kt[LI8T]: F:定义原生观看命令、中立事件和可选弹幕操作关联协议 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt | A:LiveAudiencePlatform,LiveAudiencePlatformObserver,LiveBarrageOperationPlatform | S:新操作关联使用独立可选接口，旧平台实现不需改变签名。事件和命令在Main串行，人数与名单大小独立。
 LiveAudienceSnapshotStore.kt[DD9S]: F:累加不可变观看快照和有界消息窗口并持有按请求标识的名单结果 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceContracts.kt | A:LiveAudienceSnapshotStore,appendBarrageSnapshot,appendMemberMessage,updateAudienceCount,audienceListResults | S:消息最多200条，累计名单结果不随快照更新重发。独立人数和名单互不覆盖，旧模式保持合并规则。
-LiveBridgeAudienceSession.kt[II9S]: F:将OHOS平台观看接到共用会话、关注、快照与点赞批处理 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAudiencePlatform.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:LiveBridgeAudienceSession | S:仅当前joined接收互动；按需名单不能覆盖独立人数。离房点赞成功尾批仍上报原房间和账号。
+LiveBridgeAudienceSession.kt[II9S]: F:将OHOS平台观看接到共用会话、关注、快照和可关联弹幕 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAudiencePlatform.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:LiveBridgeAudienceSession,sendBarrage | S:仅当前joined发送互动，旧平台自动回退原发送入口。释放后迟回执保留Released规则；离房点赞尾批仍上报提交时房间和账号。
 LiveEmojiProtocol.kt[DM7T]: F:提供62项旧客户端兼容表情目录及原文可逆编码解码 | R:- | A:LiveEmojiValue,LiveEmojiProtocol.items,encode,decode | S:组合字符最长优先，未知token/表情保留；不代表厂商标准全集，不附图片或编辑UI
 LiveHostFollowController.kt[DW8M]: F:共用关注查询/切换及粉丝刷新的代次与超时状态机 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAudienceSnapshotStore.kt | A:LiveHostFollowGateway,LiveFollowResult,LiveHostFollowController | S:owner/follow/fans分别隔离乱序；关注10秒无回执保留已知目标供重试，粉丝失败保旧值，释放撤全部旧回调
-LiveImObserver.kt[LM8T]: F:定义中立原始IM事件与同房重连对象身份绑定门禁 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveImSource.kt | A:LiveImObserver,LiveImBindingGate | S:Android观察者自行调度UI；终态CAS先撤权一次，不解析业务JSON或维护SDK登录身份
+LiveImObserver.kt[LM8T]: F:定义中立原始IM事件与同房重连对象身份门禁 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveImSource.kt | A:LiveImObserver,LiveImBindingGate | S:连接诊断校验listener绑定而非群号；终态CAS先撤权一次。Android观察者自行调度UI，不解析业务JSON或维护SDK登录身份。
 LiveJoinFailure.kt[DI7T]: F:将腾讯100004房间不存在错误归类为直播结束语义 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:LiveJoinFailure.isEndedLive | S:只接受明确错误码，不将网络或权限失败当关播
 LiveLikeBatcher.kt[DM8T]: F:以单调时钟六秒窗口合并本地点赞并恢复失败批次 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicLikeController.kt | A:like,release | S:首次立即发；仅未释放会话可恢复重试，离房尾批尽力发送但不再重试，平台只实现SDK发送
 LiveLikeReporter.kt[LM8T]: F:将SDK确认成功的点赞批次交宿主业务上报 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveLikeBatcher.kt | A:LiveLikeReporter,report,LiveLikeReporter.None | S:归属是提交时腾讯房间/账号，count正数，不以UI效果当成功回执
-LiveNativeContracts.kt[LI8T]: F:声明原生观看命令与声明式最新事件回调适配合同 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceContracts.kt | A:LivePlaybackCallbacks,LivePlaybackCallbackListener,LiveAudienceCommands | S:listener逐次取最新callback；命令Main串行且限当前房。release等离房调用与本地收尾，accepted不更新PiPactual。
+LiveNativeContracts.kt[LI8T]: F:声明原生观看命令、最新业务回调与可选诊断适配 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceContracts.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:LivePlaybackCallbacks,LivePlaybackCallbackListener,LiveAudienceCommands | S:诊断属性置于类体，保留旧八参及默认构造签名；每次事件取最新callback。accepted不更新PiPactual。
+LiveDiagnostic.kt[LO9T]: F:定义安全直播诊断事件、可选观察者与实例代次发射器 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveNativeContracts.kt | A:LiveDiagnosticEvent,LiveDiagnosticKind,LiveDiagnosticState,LiveDiagnosticSource,LiveDiagnosticObserver | S:只收UUID与受控状态数字码，无业务文本。首帧仅UNAVAILABLE，绑定双事件捕获同代防同步重入；操作号在开始时捕获。无观察者不建事件，观察异常不外逃。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/commonTest/kotlin/io/github/gycrosskit/livesdk/===
 AtomicAudienceSessionTest.kt[TW9M]: F:验证进房在途释放、关播超时、迟成功与旧SDK占用结算 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:AtomicAudienceSessionTest | S:替身覆盖旧进房超时后先结算进房再离房，Android离房超时不提前放行，真实成功或失败均只释放一次。
@@ -109,11 +110,12 @@ LiveHostFollowControllerTest.kt[TW8M]: F:验证关注目标、owner循环、粉�
 LiveJoinFailureTest.kt[TI6T]: F:锁定100004结束分类并拒将网络和权限错误归为结束 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveJoinFailure.kt | A:LiveJoinFailureTest | S:-
 LiveLikeBatcherTest.kt[TM7T]: F:验证首批立即发送、连点合并、异常恢复与释放后重试终止 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveLikeBatcher.kt | A:LiveLikeBatcherTest | S:受控SDK发送回执，不等于真实点赞或业务HTTP成功
 LivePlaybackCallbackListenerTest.kt[TM6T]: F:验证所有观看事件逐次读取替换后的最新回调集合 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveNativeContracts.kt | A:LivePlaybackCallbackListenerTest | S:-
+LiveDiagnosticTest.kt[TO8T]: F:验证诊断重入绑定、操作捕获、连接代次及观察异常隔离 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:LiveDiagnosticTest | S:受控事件模型验证不代表真实SDK来源；绑定重入后FIRST_FRAME仍对应原代，异步发送不可借用新代次。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/===
-IosAtomicLiveViews.kt[II9L]: F:把Swift View、互动、预览与名单查询接入共用观看状态机 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveSdkBridge.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:IosAtomicLivePreviewPlayback,IosAtomicAudienceView,mount,release | S:拿到会话令牌才创建View。挂载前设置名单模式，按需结果绑定当前请求，旧模式重置到连续监听。仅joined允许发互动。
-IosLiveNativeSession.kt[EI8T]: F:向iOS原生宿主公开观看、预览、中立快照和单次名单请求 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosAtomicLiveViews.kt | A:IosLiveAudienceSession,IosLivePreviewSession,setAudienceListRequest | S:仅Main操作并依赖已安装桥，旧构造保留持续名单，新协议初始关闭名单。以请求号隔离结果，release不可复用。
-IosLiveSdkBridge.kt[LI9M]: F:声明KMP与Swift原生SDK的账号、View、互动和IM协议 | R:code:ios/Sources/GycLiveNative/GycLiveContracts.swift | A:IosLiveSdkBridge,IosAudiencePlayerObserver,IosAudienceCountObserver,IosLiveAudienceSubscriptionBridge | S:人数和订阅使用独立可选协议，兼容旧桥。按View清理并等待厂商离房回执；PiP受理和实际状态分开。
+IosAtomicLiveViews.kt[II9L]: F:把Swift观看互动接入共用状态机并观察实际UIKit挂载与弹幕回执 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveSdkBridge.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceSession.kt | A:IosAtomicLivePreviewPlayback,IosAtomicAudienceView,mount,release,sendBarrage | S:addSubview返回只证明挂载，不证明出画；首帧不可用。弹幕捕获提交代次与操作号，旧owner不发诊断。拿会话令牌后才创建View，仅joined可互动。
+IosLiveNativeSession.kt[EI8T]: F:向iOS宿主公开观看、预览、快照和可关联弹幕命令 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosAtomicLiveViews.kt | A:IosLiveAudienceSession,IosLivePreviewSession,sendBarrage,setAudienceListRequest | S:仅Main操作且依赖安装桥；保留旧构造和弹幕重载，新增操作号不改变业务回执。release不可复用。
+IosLiveSdkBridge.kt[LI9M]: F:声明KMP与Swift的账号、View、互动及可选IM连接桥合同 | R:code:ios/Sources/GycLiveNative/GycLiveContracts.swift | A:IosLiveSdkBridge,IosAudiencePlayerObserver,IosAudienceCountObserver,IosLiveAudienceSubscriptionBridge,IosLiveImConnectionObserver | S:连接观察独立可选协议，宿主adapter须显式转发原生UUID和代次；旧桥缺字段保持未知。清理按View等厂商离房，PiP受理与实际分开。
 IosLiveSdkRuntime.kt[RI8T]: F:安装唯一Swift桥并发布iOS账号门禁与可等待预览停止 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveSdkBridge.kt | A:IosLiveSdkRuntime,install,updateSessionReady,stopActivePreviewAndAwait | S:Main同步停止包含Swift兜底，后台必须await；ready不表示进房，桥状态与账号状态独立
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-core/src/iosTest/kotlin/io/github/gycrosskit/livesdk/===
@@ -126,7 +128,7 @@ build.gradle.kts[FV7T]: F:发布三端 Kuikly raw/Compose 入口及 core 公开�
 GycLiveView.swift[II8T]: F:为默认LiveKuikly模块提供原生注册类与Renderer字段适配 | R:code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift,code:live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosKuiklyLiveController.kt | A:GycLiveView,likeReporter | S:回调直接传递字典，reporter在configure前注入，Shared导出由宿主映射。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/===
-GycLiveView.kt[II9M]: F:连接Android Renderer会话、命令和生命周期，发布后台生成的展示事件 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveNativeSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt | A:GycLiveView,setProp,call,onDestroy | S:挂载后启动，名单命令转交查询代次而非持续流，后台构建快照和增量后回Main。切房取消旧编码，未绑定增量不排队。
+GycLiveView.kt[II9M]: F:连接Android Renderer会话、命令、诊断与生命周期 | R:code:live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AndroidLiveNativeSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt | A:GycLiveView,setProp,call,onDestroy | S:挂载后启动，诊断仅当前房显式协议启用；弹幕原样传操作号供原生验证。切房取消旧编码并按会话代次阻断迟事件。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/androidUnitTest/kotlin/io/github/gycrosskit/livesdk/===
 KuiklyLiveLayoutTest.kt[TU7T]: F:以真实Render FRAME验证零尺寸视频节点布局与CSS透传 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLiveLayoutTest | S:Rect右下值代表宽高，不能用宿主MATCH_PARENT掩盖初始0x0；Robolectric不验媒体画面
@@ -134,10 +136,10 @@ KuiklyLiveLifecycleTest.kt[TW9M]: F:验证Android节点挂载、状态事件、�
 KuiklyLivePictureInPictureTest.kt[TH7T]: F:验证未挂载/释放或非法布尔PiP请求均完成拒绝回执 | R:code:live-kuikly/src/androidMain/kotlin/io/github/gycrosskit/livesdk/GycLiveView.kt | A:KuiklyLivePictureInPictureTest | S:不运行实际系统浮窗，不能把测试accepted=false当设备PiP验收
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/===
-KuiklyLiveEventDecoding.kt[IM8T]: F:解码完整快照及增量名单与弹幕，独立分派已确认播放事件 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceContracts.kt | A:toLiveAudienceSnapshot,toLiveAudienceMessages,toLiveAudienceList,dispatchLivePlaybackEvent | S:成员语义、头像与原始内容保留给宿主。损坏项跳过，未知信封不变更状态；播放错误不冒充关播。
-KuiklyLiveNativeEvents.kt[IM8T]: F:统一观看回调字段与房间配置解析、会话匹配 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:kuiklyLiveCallbacks,liveEventFields,KuiklyLiveRoom.parse,matchesSession | S:非空房间ID与布尔模式严格检查。轻量和增量协议分别启用，协议变更重建会话。回调字段可直接交给Renderer。
-KuiklyLiveView.kt[EI9S]: F:公开视频DSL、观看命令及跨端展示字段编码 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyNativeLiveController.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceDeltas.kt | A:KuiklyLiveView,KuiklyLiveAttr,KuiklyLiveEvent,LiveVideo,setAudienceSubscribed | S:用同一命令表达名单打开时的一次查询和关闭后的取消资格。鸿蒙挂载后注册回调并移除时撤回；增量标量不再编码消息和名单。
-KuiklyNativeLiveController.kt[II9M]: F:连接公共会话与鸿蒙Renderer命令、事件及投递回执 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceDeltas.kt | A:KuiklyNativeLiveController,event,release | S:名单查询与结果用显式请求号和会话代次关联。后台编码后回Main校验代次，关键事件独立，增量使用回执，已发离房须在销毁后结算。
+KuiklyLiveEventDecoding.kt[IM8T]: F:解码观看快照、增量及安全诊断并独立分派播放事件 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt | A:toLiveAudienceSnapshot,toLiveAudienceMessages,toLiveAudienceList,dispatchLivePlaybackEvent | S:损坏诊断丢弃，观察回调异常隔离；未知信封不改状态，播放错误不冒充关播。原始内容仍只属于业务路径。
+KuiklyLiveNativeEvents.kt[IM8T]: F:统一观看与诊断字段、白名单解码及房间会话匹配 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveDiagnostic.kt | A:kuiklyLiveCallbacks,toLiveDiagnosticFields,toLiveDiagnosticOrNull,KuiklyLiveRoom.parse,matchesSession | S:诊断显式diagnostic-v1且不参与会话重建；UUID、枚举及有限整数校验，不接纳首帧成功。编码不含房间账号或厂商文本。
+KuiklyLiveView.kt[EI9M]: F:公开视频DSL、跨端观看命令和可关联弹幕入口 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyNativeLiveController.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceDeltas.kt | A:KuiklyLiveView,KuiklyLiveAttr,KuiklyLiveEvent,LiveVideo,setAudienceSubscribed,sendBarrage | S:旧两参弹幕wire保留，新重载仅增加随机操作号。名单命令仍表达一次查询与取消资格；鸿蒙挂载后注册事件，移除撤回。
+KuiklyNativeLiveController.kt[II9M]: F:连接公共会话与OHOS命令、诊断和展示事件回执 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveBridgeAudienceSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceDeltas.kt | A:KuiklyNativeLiveController,event,release | S:原生诊断先核外层会话代次再按opt-in白名单解码；内层渲染代次不被当前代覆盖。弹幕操作号贯通两跳，离房销毁后仍结算旧调用。
 KuiklyAudienceEvents.kt[IP8T]: F:调度观看快照、评论刷新和远端点赞动效，提供后台展示与通知的串行编码上下文 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:collectKuiklyAudienceEvents,liveDisplayEncoder,liveNotificationEncoder | S:旧全快照按协议保留；轻量模式评论及动效各单任务合批。发送挂起期间只持最新值，取消同时撤销延迟交付。
 KuiklyAudienceDeltas.kt[IM8S]: F:将状态和独立名单查询结果投影为房间展示增量 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt,code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAudienceSnapshotStore.kt | A:KuiklyAudienceDelta,collectKuiklyAudienceDeltas | S:仅发布当前请求号的名单结果，不用快照缓存。弹幕按批追加，失去重叠、超限或回执失败时恢复最新有界窗口。
 
@@ -149,15 +151,16 @@ KuiklyLiveEventDecodingTest.kt[TM8S]: F:验证快照 Map 与 JSON 字段和往�
 KuiklyLiveEventInitializationTest.kt[TW8T]: F:验证真实Kuikly事件工厂等待pager注入且初始化不注册事件 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveView.kt | A:KuiklyLiveEventInitializationTest | S:防createEvent提前访问Pager导致进房崩溃，不是设备播放测试
 KuiklyLiveProtocolTest.kt[TM6T]: F:锁定room格式、快照字段和轻量动效协议的共享合同 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt | A:KuiklyLiveProtocolTest | S:未知协议继续发完整快照，轻量序号保留Long且不带snapshot，旧成员消息和主播字段继续可解码。
 KuiklyAudienceDeltasTest.kt[TI9S]: F:验证展示合批、单次名单查询结果过滤及弹幕窗口恢复 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceDeltas.kt | A:KuiklyAudienceDeltasTest | S:覆盖未回执不发、旧请求拒收、空名单和人数独立。弹幕覆盖顺序、有界窗口、失败重投及挂起时补最新值。
+KuiklyLiveDiagnosticTest.kt[TO8T]: F:验证诊断协议启停、白名单解码及消费者异常隔离 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveEventDecoding.kt | A:KuiklyLiveDiagnosticTest | S:拒绝任意账号串、分数代次和伪首帧成功；非法操作号及额外消息不进入重编码结果，未知事件保持旧分派语义。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/===
-IosKuiklyLiveController.kt[II9M]: F:将Swift节点命令、显隐和观看事件交给iOS会话 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveNativeSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt | A:IosKuiklyLiveController,withEventFields,configure,command,release | S:名单以请求号查一次；支持字符串与字段回调，后台构建后回Main核会话。销毁节点终止交付。
+IosKuiklyLiveController.kt[II9M]: F:将Swift节点命令、可选诊断和观看事件交给iOS会话 | R:code:live-core/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosLiveNativeSession.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyAudienceEvents.kt | A:IosKuiklyLiveController,withEventFields,configure,command,release | S:弹幕操作号传原生捕获，诊断仅当前房协议启用；后台编码回Main仍核会话。销毁终止交付，名单按请求号查一次。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/iosTest/kotlin/io/github/gycrosskit/livesdk/===
 IosKuiklyLiveLifecycleTest.kt[TW7T]: F:验证iOS页面释放需新room恢复而节点销毁永久拒绝 | R:code:live-kuikly/src/iosMain/kotlin/io/github/gycrosskit/livesdk/IosKuiklyLiveController.kt | A:IosKuiklyLiveLifecycleTest | S:以缺原生bridge观察尝试，不调用SDK或证明音画
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-kuikly/src/ohosArm64Main/kotlin/io/github/gycrosskit/livesdk/===
-LiveSdkModule.kt[II9S]: F:为OHOS每Renderer转发真实账号完成、IM/PiP订阅及恢复请求 | R:code:ohos/live-native/src/main/ets/GycLiveModule.ets | A:LiveSdkModule,login,logout,observeIm,observePictureInPicture,dispose | S:销毁只清本页callback不注销账号；取消先本地失效后撤native监听，真实login/logout不能提前ACK；回执失败不含UserSig
+LiveSdkModule.kt[II9S]: F:为OHOS Renderer转发账号完成、IM连接诊断与PiP订阅 | R:code:ohos/live-native/src/main/ets/GycLiveModule.ets | A:LiveSdkModule,login,logout,observeIm,observePictureInPicture,dispose | S:仅新可选observer启用IM诊断并校验安全字段；取消先本地失效后撤native监听。销毁只清本页callback，不注销进程身份或提前ACK账号操作。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/live-room-core/===
 build.gradle.kts[FV7T]: F:发布SDK中立房间配置与弹层的Android/JVM/iOS/OHOS产物 | R:code:live-room-core/src/commonMain/kotlin/com/dgtang/live/room/LiveRoomConfiguration.kt | A:- | S:仅api序列化JSON，保留com.dgtang.live.room包名，不依赖腾讯或UI runtime；Android/JVM为Java11
@@ -182,25 +185,25 @@ oh-package.json5[FV3T]: F:声明OHOS直播根工程模型与描述 | R:code:ohos
 hvigor-config.json5[FV4T]: F:固定OHOS构建模型26与执行/日志配置入口 | R:code:ohos/hvigorfile.ts | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/===
-CHANGELOG.md[SV5T]: F:记录鸿蒙HAR与OHPM的直播能力变更 | R:code:ohos/live-native/README.md | A:- | S:1.1.9提供独立人数、单次名单和弹幕增量。独立混流SURFACE及原腾讯依赖延续。
+CHANGELOG.md[SV5T]: F:记录鸿蒙HAR与OHPM直播版本实际变更 | R:code:ohos/live-native/README.md | A:- | S:1.1.10新增可选绑定、弹幕与IM诊断；Promise透传原始拒绝值解决ArkTS任意throw限制，旧PiP和1.1.9记录保留。
 Index.ets[EI7T]: F:导出OHOS直播client/View/Module及ArkUI创建入口 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,GycLiveView,createGycLiveView,KuiklyRenderBaseView,GycLiveModule | S:不导出内部NativeLiveSession为宿主业务状态机
 LICENSE[SG3M]: F:随直播HAR分发Apache2.0许可与免责条款 | R:code:LICENSE | A:- | S:-
-README.md[SI9T]: F:定义鸿蒙观看、混流PiP、身份与Kuikly接入 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:- | S:1.1.9由GYCrossKit OHPM私仓分发。开名单每次查询一次、带号返回，关闭撤销、SDK查询排队；人数独立，旧快照兼容。旧退房结果回报旧调用方，下一房重新核验身份。
+README.md[SI9T]: F:定义鸿蒙1.1.10候选安装、观看、诊断与混流PiP接入 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:- | S:精确安装命令不代表已上架消费；正式诊断绑定来自混流输出hook，预览仅setView，首帧不可用。开关创建时读取；旧HAR缺观察保持未知，旧退房结果仍归旧调用方。
 build-profile.json5[FV3T]: F:声明直播HAR的stageMode与默认Harmony目标 | R:code:ohos/build-profile.json5 | A:- | S:-
 hvigorfile.ts[EV3T]: F:为原生直播模块启用官方harTasks | R:code:ohos/live-native/build-profile.json5 | A:- | S:-
-oh-package.json5[FV8T]: F:声明鸿蒙直播HAR1.1.9入口和腾讯及Renderer依赖 | R:code:ohos/live-native/Index.ets | A:- | S:固定AtomicX5.3.6、IM9.1.7834、LiteAV13.6.9323、Renderer2.29.1；区分SDK与组件代码许可。
+oh-package.json5[FV8T]: F:声明鸿蒙直播HAR1.1.10入口及腾讯与Renderer依赖 | R:code:ohos/live-native/Index.ets | A:- | S:固定AtomicX5.3.6、IM9.1.7834、LiteAV13.6.9323、Renderer2.29.1；组件Apache许可不覆盖厂商SDK。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/src/main/ets/===
-GycLiveClient.ets[II9L]: F:管理鸿蒙身份、观看、预览、名单查询、互动和混流渲染归属 | R:code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,NativeLiveSession,login,logout,enter,leave | S:真实账号重验且own/borrow隔离。增量名单不挂持续监听，单查询加一个最新待查请求，旧结果按号丢弃。渲染退役隔离旧surface；退房失败不锁后续进房。
-GycLiveModule.ets[II9S]: F:为每Renderer提供隐私门控账号操作与原始IM和PiP订阅transport | R:code:live-kuikly/src/ohosArm64Main/kotlin/io/github/gycrosskit/livesdk/LiveSdkModule.kt | A:GycLiveModule,call,onDestroy | S:登录只认privacyGranted===true，真实完成才ACK；固定拒绝原因脱敏日志；群白名单与订阅独占，destroy清本页不logout进程身份
-GycLiveView.ets[II9L]: F:持有鸿蒙观看节点、会话事件、单次名单命令与独立PiP生命周期 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/LiveComponent.ets | A:GycLiveView,call,restorePictureInPicture,playerViewParameters,onDestroy | S:按需命令只接受当前generation及有效请求号；增量发布有回执。PiP请求独占SURFACE，旧回执按窗口和节点身份过滤。
+GycLiveClient.ets[II9L]: F:管理鸿蒙身份、观看预览、互动与实际输出诊断归属 | R:code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,NativeLiveSession,login,logout,enter,leave | S:正式绑定只在混流输出super成功后递增，预览仅setView，首帧不可用。弹幕捕获发送时代次与UUID，仅整数码；失败用Promise.reject保留包括null/undefined的原值，旧owner不发。
+GycLiveModule.ets[II9S]: F:提供隐私门控账号操作及唯一IM监听和可选连接诊断transport | R:code:live-kuikly/src/ohosArm64Main/kotlin/io/github/gycrosskit/livesdk/LiveSdkModule.kt | A:GycLiveModule,call,onDestroy | S:连接复用现有listener，active及账号核验后才递增connecting代次；无opt-in不生成UUID。旧订阅与destroy不发诊断，厂商文本不进入字段。
+GycLiveView.ets[II9L]: F:持有鸿蒙观看节点、命令、诊断传递及独立PiP生命周期 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/LiveComponent.ets | A:GycLiveView,call,restorePictureInPicture,playerViewParameters,onDestroy | S:创建时读取diagnosticEnabled，普通弹幕到sdkSendBarrage两跳均保留operationId；原Bool及message回执不变。PiP仍独占SURFACE并拒绝旧窗口回调。
 LiveComponent.ets[IU8T]: F:挂载腾讯原生全屏节点与按PiP请求创建的独立SURFACE | R:code:ohos/live-native/src/main/ets/GycLiveView.ets | A:createGycLiveView | S:按会话generation维持全屏节点。独立PiP节点按请求身份与比例挂载，生命周期回调携带原请求，不能借旧销毁清理当前渲染。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/src/main/===
 module.json5[FV3T]: F:声明原生直播为默认设备及平板HAR | R:code:ohos/live-native/build-profile.json5 | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/tests/===
-live.test.cjs[TI9L]: F:以生产鸿蒙会话和View验证身份、名单、互动、退房与画中画竞态 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:fixture,joinedView | S:模拟SDK先写名单再返回，验证只发当前一次结果、关闭重开切房和错误恢复。保留旧协议、失败后进房及旧PiP回调隔离回归。
+live.test.cjs[TI9L]: F:用生产OHOS会话、View与Module验证身份、互动、PiP和诊断竞态 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets,code:ohos/live-native/src/main/ets/GycLiveModule.ets | A:fixture,joinedView | S:SDK与ArkUI替身不代ArkTS类型或设备；验证真实绑定hook、两跳操作号、0代发送、未知拒绝值原样保留、默认不分配UUID及旧listener拒收。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/scripts/===
 archive-prebuilt.sh[OV8T]: F:生产三产品Maven staging、正规化校验后冻结无xattrs归档及SHA | R:code:scripts/maven-publications.py,code:scripts/check-maven.py,code:jitpack-metadata.py | A:- | S:显式VERSION，不上传Tag；本脚本独占build/maven先清旧版本，冻结后安装不得改写字节
@@ -215,7 +218,7 @@ verify-ios-native.sh[TV8T]: F:将薄Swift节点与实际KMP和Renderer Framework
 verify-live-native-ios.sh[TV8T]: F:生成纯UIKit消费者并用真实Core Pod编译和链接全部原生公开API | R:code:verification/native-ios/Main.swift,code:verification/native-ios/Podfile | A:- | S:同时检查入口与debug.dylib无KMP/Kuikly依赖，path或远程来源由Podfile合同决定，链接不执行SDK业务
 verify-live-renderer-ios.sh[TV8T]: F:构造Renderer-only消费者运行真实Simulator XCTest并编译device Framework | R:code:verification/renderer-ios/RendererTests.swift,code:verification/renderer-ios/test_contract.py | A:- | S:核锁拒Core/腾讯依赖；优先消费CI指定Simulator，不自行管理调度，厂商会话是controller替身
 verify-release.sh[OV8T]: F:从不可变Tag核对冻结来源和归档及精确公开JitPack出版物 | R:code:scripts/jitpack-install-prebuilt.sh,code:scripts/check-public-maven.py,code:scripts/maven-publications.py | A:- | S:预期清单来自当前版本合同并先验归档，不从公网自报推断；不安装MavenLocal替代远程解析，失败保诊断
-verify.sh[TV7T]: F:编排KMP和Swift行为、三端编译、staging消费、R8和房间独立消费者 | R:code:verification/consumer/build.gradle.kts,code:verification/room-consumer/build.gradle.kts | A:- | S:默认验证Maven1.1.9并校验腾讯精确依赖，运行iOS名单与人数替身验证。房间独立产物须保持无SDK依赖。
+verify.sh[TV7T]: F:编排KMP与Swift行为、三端编译、staging消费及R8验证 | R:code:verification/consumer/build.gradle.kts,code:verification/room-consumer/build.gradle.kts | A:- | S:默认验证Maven1.1.10，VERSION可覆盖；精确核腾讯依赖，房间独立消费者不能拉入SDK。入口含SDK重任务，轻量检查不执行本脚本。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/tests/===
 test_jitpack_install.py[TV8S]: F:执行生产安装校验段验证来源、尺寸摘要和安全解包拒绝路径 | R:code:scripts/jitpack-install-prebuilt.sh | A:JitPackInstallTest | S:不联网不跑SDK；包含现存目标软链、无效UTF8和重复JSON，失败不安装
@@ -224,7 +227,7 @@ test_jitpack_install.py[TV8S]: F:执行生产安装校验段验证来源、尺�
 test_cache_contract.py[TQ5T]: F:锁定CI仅缓存源码编译且测试禁缓存和uptodate的声明 | R:code:scripts/ci-repositories.gradle | A:- | S:文本断言不证明行为用例实际执行
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/consumer/===
-build.gradle.kts[TV8S]: F:构建默认1.1.9直播消费者，验证单SDK、产品身份、Compose隔离和实际AAR | R:code:verification/consumer/settings.gradle.kts | A:verifyNoCmpUi,verifySingleSdk | S:源码核ProjectComponent，制品核两产品精确版本。校验旧Android AtomicX、RoomEngine、IM和LiteAV；Gson传递与R8分别验证。
+build.gradle.kts[TV8S]: F:构建默认1.1.10直播消费者并核产品身份、单SDK及UI隔离 | R:code:verification/consumer/settings.gradle.kts | A:verifyNoCmpUi,verifySingleSdk | S:源码核ProjectComponent，制品核两产品精确版本；不混称源码与remoteOnly。精确厂商依赖、Gson传递与R8分别验证，Native最终链接需真实Render。
 gradle.properties[FV3T]: F:配置独立消费者AndroidX、Native禁用目标处理与内存预算 | R:code:verification/consumer/build.gradle.kts | A:- | S:-
 settings.gradle.kts[TV7T]: F:按显式模式选择源码替换、本地staging或独占JitPack消费源 | R:code:verification/consumer/build.gradle.kts | A:- | S:verifyLocalSource与remoteOnly互斥，不以includeBuild或本地解析宣称公开消费
 
@@ -254,7 +257,7 @@ LiveView.kt[TI5T]: F:记录Compose视频节点room提交、reporter和释放的R
 Main.kt[TW8S]: F:用真实Compose runtime驱动生产LiveVideo七个动态更新和释放场景 | R:code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/kuikly/LiveVideo.kt | A:main | S:覆盖等值room不重发、保留字段、节点冻结reporter及迟事件失效；节点边界替身，不验真实SDK或播放
 MakeNode.kt[TI5T]: F:以真实Compose SideEffect模拟节点首次初始化与后续更新桥 | R:code:verification/kuikly-compose/Main.kt | A:MakeKuiklyComposeNode | S:只替换跨Renderer节点边界，不作为真实Kuikly运行时
 Modifier.kt[TI3T]: F:为Compose专项夹具提供最小Modifier类型 | R:code:verification/kuikly-compose/MakeNode.kt | A:Modifier | S:-
-verify.py[TQ8T]: F:固定真实编译器/runtime和Kuikly JSON编译生产Composable及独立API探针后运行 | R:code:verification/kuikly-compose/Main.kt | A:artifact | S:依赖缺项失败，runtime固定摘要；节点替身不代媒体验收，编译/公开API/行为分别保日志
+verify.py[TQ8T]: F:以真实编译器及Compose runtime编译生产Composable并运行独立API与行为探针 | R:code:verification/kuikly-compose/Main.kt,code:live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/kuikly/LiveVideo.kt | A:artifact | S:显式编译真实诊断模型与Kuikly编码解码，避免旧协议桩假通过；依赖缺项失败，节点边界仍为替身，不能代媒体验收。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/native-ios/===
 Main.swift[TI7T]: F:以UIKit消费者编译原生公开API及可选名单订阅和独立人数回调 | R:code:scripts/verify-live-native-ios.sh | A:NativeCallbacks,NativeConsumerApp | S:默认不请求房间，仅在显式exercise时运行示例，需要设备另外验收。
@@ -297,10 +300,10 @@ real-render-tests.init.gradle[TV7T]: F:为独立iOS协议测试链接指定真�
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/renderer-ios/===
 Podfile[TV7T]: F:选择Renderer-only源码或native标签并固定真实Render Git2.29.1 | R:code:scripts/verify-live-renderer-ios.sh | A:- | S:不带Core/腾讯/KMP；只提升低于iOS15的部署目标，不降低更高目标
 RendererTests.swift[TI8S]: F:以真实UIKit/CSS验证typed Block、有界缓存、重入换房及销毁生命周期 | R:code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:RendererTests | S:controller替身，不跑腾讯；factory同步销毁返回资源须释放，回放中换房立即停止，deinit撤观察者
-test_contract.py[TV8M]: F:核对Core与Renderer产品隔离、精确腾讯锁和native标签来源字节 | R:code:GycLiveNative.podspec,code:scripts/verify-live-renderer-ios.sh | A:verify_remote_source,verify_tag_refs,verify_installed_swift,verify_lock,verify_core_lock | S:Core锁含AtomicX与RoomEngine4.3.9、IM9.1.7818及LiteAV13.5.21355。Tag锁另核peeled SHA与Swift字节，path不作远程证明。
+test_contract.py[TV8M]: F:验证Pod产品隔离、精确SDK锁及Git标签和安装源码字节 | R:code:GycLiveNative.podspec,code:scripts/verify-live-renderer-ios.sh | A:verify_remote_source,verify_tag_refs,verify_installed_swift,verify_lock,verify_core_lock | S:Core夹具使用1.1.10，厂商锁保持4.3.9及IM9.1.7818；远程证明同时核tag与peeled SHA及Swift字节，path不作渠道消费证据。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/room-consumer/===
-build.gradle.kts[TV8T]: F:独立消费房间配置产物并验证三端目标及无腾讯/UI runtime依赖 | R:code:verification/room-consumer/settings.gradle.kts | A:verifyNoTencentSdk | S:完整图先拒未解析；只接受同版room-core/root Android，不从Live消费者代验SDK隔离
+build.gradle.kts[TV8T]: F:独立消费默认1.1.10房间产物并验证三端目标和SDK隔离 | R:code:verification/room-consumer/settings.gradle.kts | A:verifyNoTencentSdk | S:所有依赖先解析完成，仅接受同版room-core产品，拒绝腾讯及UI runtime；独立房间消费不能由Live SDK消费者代验。
 gradle.properties[FV3T]: F:配置独立房间消费者AndroidX、Native目标处理和内存预算 | R:code:verification/room-consumer/build.gradle.kts | A:- | S:-
 settings.gradle.kts[TV7T]: F:为房间消费者配置公开JitPack或显式候选仓库及工具链解析 | R:code:verification/room-consumer/build.gradle.kts | A:- | S:remoteOnly强制公开源，无源码includeBuild或MavenLocal替代
 
@@ -314,3 +317,10 @@ RoomConsumerTest.kt[TC7T]: F:对消费产物验证队列过期、旧房/旧revis
 MocksAtomicX.swift[TI9T]: F:提供可延后完成的iOS名单和互动SDK替身 | R:code:verification/audience-ios/main.swift,code:ios/Sources/GycLiveNative/AtomicXAudienceInteractionSession.swift | A:- | S:模拟结果完成前写共享名单，保留生产SDK独立的计数、事件和请求结果形状。
 main.swift[TI9M]: F:验证iOS独立人数、单次名单和公开切房时序 | R:code:ios/Sources/GycLiveNative/AtomicXAudienceInteractionSession.swift,code:ios/Sources/GycLiveNative/LiveAudienceRoomTransition.swift | A:- | S:覆盖缓存人数下降、单次查询、迟到结果、失败、空名单和重绑，兼容持续名单；退房回归覆盖超时、迟到回执和注销。
 verify.sh[TQ6T]: F:编译UIKit及AtomicX替身并运行Swift人数、名单与切房行为断言 | R:code:verification/audience-ios/main.swift,code:verification/audience-ios/MocksAtomicX.swift | A:- | S:链接生产互动会话及房间切换状态机，需要真实SDK和设备另验。
+
+===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/diagnostics/===
+ImHost.swift[TI5T]: F:为生产Swift IM扩展提供最小当前监听与账号宿主 | R:code:verification/diagnostics/main.swift | A:GycLiveClient | S:仅替换宿主状态，实际监听与Main调度仍编译生产源码。
+MocksIm.swift[TI5T]: F:提供Swift IM注册边界及可控连接回调替身 | R:code:verification/diagnostics/main.swift | A:V2TIMManager,V2TIMSDKListener,V2TIMGroupListener | S:记录真实生产listener实例但不证明腾讯SDK ABI或联网。
+main.swift[TO8T]: F:驱动生产Swift IM监听验证连接代次与旧owner清理 | R:code:ios/Sources/GycLiveNative/GycLiveClient+LiveIm.swift,code:verification/diagnostics/MocksIm.swift | A:Observer | S:重连前后UUID隔离，旧回调不更新新观察者；连接首个终态无connecting时为第1代。SDK边界为替身。
+verify-swift.sh[TQ7T]: F:编译生产Swift IM协议与监听并运行定向行为断言 | R:code:verification/diagnostics/main.swift,code:verification/diagnostics/ImHost.swift,code:verification/diagnostics/MocksIm.swift | A:- | S:UIKit及AtomicX仅空模块，IM注册替身；不得以此替代正式SDK typecheck或真机回执。
+verify.py[TQ8T]: F:以缓存真实Kotlin编译器及JSON和IM类运行生产诊断JUnit | R:code:live-core/src/commonTest/kotlin/io/github/gycrosskit/livesdk/LiveDiagnosticTest.kt,code:live-kuikly/src/commonTest/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveDiagnosticTest.kt,code:live-core/src/androidUnitTest/kotlin/io/github/gycrosskit/livesdk/AndroidLiveImSourceTest.kt | A:artifact | S:依赖必须唯一且JUnit实际非零用例才通过；Android注册边界注入，不初始化或连接SDK，日志保存build/diagnostics/junit.log。

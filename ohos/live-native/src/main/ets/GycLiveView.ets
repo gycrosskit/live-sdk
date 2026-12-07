@@ -8,6 +8,7 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 interface Command {
+  diagnosticEnabled?: boolean; operationId?: string;
   generation?: number; liveId?: string; count?: number; message?: string; requestId?: string | number;
   success?: boolean; accepted?: boolean; event?: KRAny; wideContent?: boolean;
   userId?: string; followed?: boolean; audienceDelta?: boolean; subscribed?: boolean; enabled?: boolean; audienceRequestId?: number;
@@ -418,7 +419,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
       }
       const old = this.session;
       const session: NativeLiveSession = new NativeLiveSession(id, generation!, method === 'sdkPreview', event => this.emit(event),
-        () => this.stopPictureInPicture(session), value.audienceDelta === true);
+        () => this.stopPictureInPicture(session), value.audienceDelta === true, value.diagnosticEnabled === true);
       this.session = session;
       if (old) GycLiveClient.leave(old).catch(() => {});
       GycLiveClient.enter(session).then(() => {
@@ -461,7 +462,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
           .catch((error: Error) => callback?.({ success: false, message: error.message }));
       }
       else if (method === 'sdkSendBarrage' || method === 'sdkLike') {
-        const result = method === 'sdkSendBarrage' ? session.sendBarrage(value.message || '') : session.sendLike(value.count || 0);
+        const result = method === 'sdkSendBarrage' ? session.sendBarrage(value.message || '', value.operationId) : session.sendLike(value.count || 0);
         result.then(() => callback?.({ success: true })).catch((error: Error) => callback?.({ success: false, message: error.message }));
       } else callback?.({ success: false, message: 'Unsupported' });
       return null;
@@ -485,7 +486,8 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     if (method === 'setAudienceSubscribed') {
       this.nativeCallback({ type: 'command', method: method, requestId: id,
         enabled: value.enabled === true, audienceRequestId: value.requestId as number });
-    } else this.nativeCallback({ type: 'command', method: method, requestId: id, message: value.message || '' });
+    } else this.nativeCallback({ type: 'command', method: method, requestId: id, message: value.message || '',
+      operationId: method === 'sendBarrage' ? value.operationId : undefined });
     return null;
   }
   onDestroy(): void {

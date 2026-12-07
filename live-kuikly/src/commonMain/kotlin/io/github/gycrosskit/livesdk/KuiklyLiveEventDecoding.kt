@@ -71,6 +71,7 @@ fun JSONObject.dispatchLivePlaybackEvent(
     onPlaybackError: (Int, String) -> Unit = { _, _ -> },
 ): Boolean {
     when (optString("type")) {
+        "diagnostic" -> toLiveDiagnosticOrNull()?.let { event -> runCatching { callbacks.diagnosticObserver?.onLiveDiagnostic(event) } }
         "joinStarted" -> callbacks.onJoinStarted()
         "joinSucceeded" -> callbacks.onJoinSucceeded()
         "joinFailed" -> callbacks.onJoinFailed(optInt("code"), optString("message"))

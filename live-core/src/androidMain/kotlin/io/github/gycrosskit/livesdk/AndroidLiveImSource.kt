@@ -23,6 +23,7 @@ class AndroidLiveImSource internal constructor(private val sdk: LiveImRegistrati
         check(!closed) { "IM source closed" }
         detach()
         val binding = gate.connect(groupIds, observer)
+        val diagnostics = LiveDiagnosticEmitter { if (gate.accepts(binding)) observer as? LiveDiagnosticObserver else null }
         val group = object : V2TIMGroupListener() {
             override fun onReceiveRESTCustomData(groupID: String?, customData: ByteArray?) = synchronized(lock) {
                 if (groupID != null && customData != null && gate.accepts(binding, groupID))
@@ -39,6 +40,15 @@ class AndroidLiveImSource internal constructor(private val sdk: LiveImRegistrati
             }
         }
         val account = object : V2TIMSDKListener() {
+            override fun onConnecting() = synchronized(lock) {
+                if (gate.accepts(binding)) diagnostics.connection(LiveDiagnosticState.CONNECTING, LiveDiagnosticSource.ANDROID_IM_SDK)
+            }
+            override fun onConnectSuccess() = synchronized(lock) {
+                if (gate.accepts(binding)) diagnostics.connection(LiveDiagnosticState.CONNECTED, LiveDiagnosticSource.ANDROID_IM_SDK)
+            }
+            override fun onConnectFailed(code: Int, error: String?) = synchronized(lock) {
+                if (gate.accepts(binding)) diagnostics.connection(LiveDiagnosticState.FAILED, LiveDiagnosticSource.ANDROID_IM_SDK, code)
+            }
             override fun onKickedOffline() = terminal(binding) { it.onKickedOffline() }
             override fun onUserSigExpired() = terminal(binding) { it.onUserSigExpired() }
         }

@@ -1,8 +1,8 @@
 # 鸿蒙观看接线（RC）
 
-本包版本为 `1.1.9`，通过 GYCrossKit OHPM 私仓分发。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
+本包发布候选为 `1.1.10`，通过 GYCrossKit OHPM 私仓分发；本版本发布和精确安装回执待取得。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
-`@gycrosskit/live-native@1.1.9` 配套 Maven `live-core` / `live-kuikly:1.1.9`。完整观看和静音预览统一由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
+`@gycrosskit/live-native@1.1.10` 配套 Maven `live-core` / `live-kuikly:1.1.10`。完整观看和静音预览继续由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,11 +11,13 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@1.1.9
+ohpm install @gycrosskit/live-native@1.1.10
 ```
 
 
 本版本精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
+
+`1.1.10` 新增默认关闭的诊断：Kotlin 首次创建前设置 `roomExtras["diagnosticProtocol"] = "diagnostic-v1"`。正式观看只在真实混流输出 hook 返回后报告绑定，预览只确认 `setView`；首帧均为 `UNAVAILABLE`。弹幕诊断保留随机操作号、发送时代次及真实数字码，IM 复用既有 listener；字段不含消息、房间、账号、凭据或厂商文本。存活会话不因切换诊断开关重建，旧 Kotlin/HAR 缺观察时保持未知。详见[诊断来源合同](../../docs/功能与平台差异.md#一期业务诊断源码候选)。
 
 在宿主原有外部 View 注册回调中追加以下注册，保留其他组件已有注册。组件自己的 `createArkUIView()` 创建 ArkUI 节点，宿主无需另接 Builder：
 

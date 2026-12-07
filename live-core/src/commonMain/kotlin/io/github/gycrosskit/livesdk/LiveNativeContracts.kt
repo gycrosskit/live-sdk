@@ -21,7 +21,10 @@ class LivePlaybackCallbacks(
     val onLiveEnded: () -> Unit = {},
     val onCurrentUserMessageDisabled: (disabled: Boolean) -> Unit = {},
     val onPictureInPictureChanged: (enabled: Boolean) -> Unit = {},
-)
+) {
+    /** 可选受控诊断；保留旧构造器及其默认参数 ABI。 */
+    var diagnosticObserver: LiveDiagnosticObserver? = null
+}
 
 /**
  * 把声明式回调转为原生会话监听器。
@@ -32,7 +35,9 @@ class LivePlaybackCallbacks(
  */
 class LivePlaybackCallbackListener(
     private val callbacks: () -> LivePlaybackCallbacks,
-) : AtomicAudienceListener {
+) : AtomicAudienceListener, LiveDiagnosticObserver {
+    override val liveDiagnosticsEnabled: Boolean get() = callbacks().diagnosticObserver?.liveDiagnosticsEnabled == true
+    override fun onLiveDiagnostic(event: LiveDiagnosticEvent) { callbacks().diagnosticObserver?.onLiveDiagnostic(event) }
     override fun onJoinStarted() = callbacks().onJoinStarted()
 
     override fun onJoinSucceeded() = callbacks().onJoinSucceeded()
