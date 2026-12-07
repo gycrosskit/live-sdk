@@ -3,6 +3,7 @@ const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { randomUUID } = require('node:crypto');
 const ts = require(process.env.TYPESCRIPT_PATH || '/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/ets/build-tools/ets-loader/node_modules/typescript');
 const root = path.resolve(__dirname, '../live-native/src/main/ets');
 const deferred = () => { let resolve, reject; const promise = new Promise((r, j) => { resolve = r; reject = j; }); return { promise, resolve, reject }; };
@@ -12,7 +13,7 @@ function fixture() {
   const calls = [];
   const timers = new Map();
   const playerEvents = new Set();
-  let nextTimer = 0;
+  let nextTimer = 0; let uuidCalls = 0;
   const identity = { user: '', status: 3 };
   let accountEvent = null;
   const login = { sdkAppID: 0, state: { loginStatus: 3 }, loginEventEmitter: { subscribe(target, callback) { accountEvent = callback; return () => { accountEvent = null; }; } },
@@ -60,12 +61,16 @@ function fixture() {
   const ability = { moveError: null, moveWait: null };
   const windowContext = { windowContext: true, async moveAbilityToBackground() { calls.push(['moveBackground']); if (ability.moveWait) await ability.moveWait.promise; if (ability.moveError) throw ability.moveError; } };
   class BaseView { hostContext = windowContext; getUIContext() { return { getHostContext: () => this.hostContext }; } setProp() { return false; } onDestroy() {} }
+  const imListeners = new Set(); const groupListeners = new Set();
+  const im = { getLoginUser: () => identity.user, getLoginStatus: () => identity.status,
+    addSDKListener(value) { imListeners.add(value); }, removeSDKListener(value) { imListeners.delete(value); },
+    addGroupListener(value) { groupListeners.add(value); }, removeGroupListener(value) { groupListeners.delete(value); } };
   const sdk = { AtomicPlayer: Player, AtomicLiveController: { create() { return new RenderController(); } },
     AtomicLiveView: class { constructor(controller) { this.controller = controller; } }, AtomicLiveViewType: { playView: 0 },
     BarrageStore: { create: () => barrage }, BarrageType: { TEXT: 0 }, LikeStore: { create: () => likes }, LikeListener: class {},
     LiveAudienceStore: { create: () => audience }, LiveAudienceListener: class {}, LiveListStore: { shared: () => live }, LiveListListener: class {},
     LoginStore: { shared: () => login }, LoginStatus: { LOGINED: 1 }, PlayerListener: class {}, PlayerPlaybackStatus: { PLAYING: 2 }, UserProfile: class {},
-    V2TIMManager: { getFriendshipManager: () => friendship, getInstance: () => ({ getLoginUser: () => identity.user, getLoginStatus: () => identity.status }) },
+    V2TIMManager: { getFriendshipManager: () => friendship, getInstance: () => im },
     EngineBridge: {
       subscribe(channel, handler) { assert.equal(channel, 'AtomicPlayer.event'); playerEvents.add(handler); return handler; },
       unsubscribe(handler) { assert.equal(playerEvents.delete(handler), true); calls.push(['unsubscribePlayerEvent']); },
@@ -100,7 +105,10 @@ function fixture() {
       if (name.endsWith('/AtomicSeatLayout')) return { AtomicViewListMode: modes };
       if (name === '@tencentcloud/liteavsdk_professional') throw new Error('manual TRTC must not be loaded');
       if (name === '@kit.AbilityKit') return {};
-      if (name === '@kuikly-open/render') return { KuiklyRenderBaseView: BaseView };
+      if (name === '@kit.ArkTS') return { util: { generateRandomUUID: () => { uuidCalls++; return randomUUID(); }, TextDecoder: { create: () => ({ decodeWithStream: bytes => new TextDecoder().decode(bytes) }) } } };
+      if (name === '@kit.PerformanceAnalysisKit') return { hilog: { warn() {}, info() {} } };
+      if (name === '@tencentcloud/imsdk') return { V2TIMManager: { getInstance: () => im } };
+      if (name === '@kuikly-open/render') return { KuiklyRenderBaseView: BaseView, KuiklyRenderBaseModule: class { onDestroy() {} } };
       if (name === '@ohos.PiPWindow') return { default: pip };
       if (name === '@ohos.arkui.node') return { ComponentContent: class {} };
       if (name === './LiveComponent') return { createGycLiveView() {} };
@@ -112,6 +120,7 @@ function fixture() {
   }
   const { GycLiveClient: client, NativeLiveSession: Session } = load('GycLiveClient');
   const { GycLiveView } = load('GycLiveView');
+  const { GycLiveModule: Module } = load('GycLiveModule');
   class View extends GycLiveView {
     call(method, params, callback) {
       const before = this.pictureInPictureSurface;
@@ -127,7 +136,7 @@ function fixture() {
       return result;
     }
   }
-  return { client, Session, View, modes, calls, timers, identity, login, live, barrage, audience, pip, ability, windowContext, friendship, likes, playerEvents,
+  return { client, Session, View, Module, imListeners, groupListeners, uuidCalls: () => uuidCalls, modes, calls, timers, identity, login, live, barrage, audience, pip, ability, windowContext, friendship, likes, playerEvents,
     playerEvent(id, event) { for (const handler of [...playerEvents]) handler(id, JSON.stringify(event)); },
     accountExpired() { accountEvent?.(); } };
 }
@@ -1309,4 +1318,142 @@ test('the global query runner drops closed queued rooms and retains only the new
   assert.equal(roster.generation, 3); assert.equal(roster.audienceRequestId, 3);
   assert.equal(roster.audience[0].id, 'current-C');
   view.onDestroy(); await tick();
+});
+
+
+test('OHOS diagnostics are opt-in, follow real output binding, and never infer a first frame', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+  const oldEvents = [];
+  const old = new f.Session('room-secret', 1, false, e => oldEvents.push(e));
+  await f.client.enter(old); old.audienceRenderer.onMixStreamViewCreated('surface-secret'); old.observe();
+  await old.sendBarrage('message-secret');
+  assert.equal(oldEvents.some(e => e.type === 'diagnostic'), false); assert.equal(f.uuidCalls(), 0); await f.client.leave(old);
+  const events = [];
+  const session = new f.Session('room-secret', 2, false, e => events.push(e), async () => {}, false, true);
+  await f.client.enter(session); session.observe();
+  assert.equal(events.some(e => e.type === 'diagnostic'), false);
+  session.audienceRenderer.onMixStreamViewCreated('surface-secret');
+  const diagnostics = () => events.filter(e => e.type === 'diagnostic');
+  assert.deepEqual(diagnostics().map(e => [e.diagnosticKind, e.diagnosticState, e.diagnosticGeneration]),
+    [['RENDER_BOUND', 'OBSERVED', 1], ['FIRST_FRAME', 'UNAVAILABLE', 1]]);
+  session.player.state.playbackStatus = 2; [...f.timers.values()].forEach(fn => fn());
+  session.audienceRenderer.onMixStreamViewCreated('surface-new');
+  assert.equal(diagnostics().at(-1).diagnosticGeneration, 2);
+  session.audienceRenderer.startPictureInPicture('pip-secret', () => {});
+  assert.equal(diagnostics().at(-1).diagnosticGeneration, 3);
+  session.audienceRenderer.stopPictureInPicture('pip-secret');
+  assert.equal(diagnostics().at(-1).diagnosticGeneration, 4);
+  assert.equal(diagnostics().filter(e => e.diagnosticKind === 'FIRST_FRAME').every(e => e.diagnosticState === 'UNAVAILABLE'), true);
+  assert.equal(new Set(diagnostics().map(e => e.instanceId)).size, 1);
+  assert.match(diagnostics()[0].instanceId, /^[a-f0-9-]{36}$/);
+  assert.equal(JSON.stringify(diagnostics()).includes('secret'), false);
+  await f.client.leave(session);
+  const count = diagnostics().length; session.audienceRenderer.onMixStreamViewCreated('late');
+  assert.equal(diagnostics().length, count);
+});
+
+test('OHOS barrage receipt captures operation/output generation and only real SDK integer codes', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+  const events = []; const s = new f.Session('room', 7, false, e => events.push(e), async () => {}, false, true);
+  await f.client.enter(s); s.observe();
+  const operationId = 'send:' + randomUUID();
+  f.barrage.pending = deferred();
+  const sending = s.sendBarrage('secret-content', operationId);
+  s.audienceRenderer.onMixStreamViewCreated('surface');
+  const failure = Object.assign(new Error('secret-sdk-message'), { code: 10017 });
+  f.barrage.pending.reject(failure); await assert.rejects(sending, e => e === failure);
+  const result = events.filter(e => e.diagnosticKind === 'BARRAGE_RESULT');
+  assert.equal(result.length, 1); assert.equal(result[0].code, 10017);
+  assert.equal(result[0].diagnosticGeneration, 0); assert.equal(result[0].operationId, operationId);
+  assert.equal(result[0].generation, 7); assert.equal(result[0].diagnosticState, 'FAILED');
+  assert.equal(JSON.stringify(result).includes('secret'), false);
+  f.barrage.pending = null; await s.sendBarrage('secret-content', 'private-bad-id');
+  const succeeded = events.at(-1);
+  assert.equal(succeeded.diagnosticState, 'SUCCEEDED'); assert.equal(succeeded.code, undefined);
+  assert.match(succeeded.operationId, /^[a-f0-9-]{36}$/); assert.equal(succeeded.diagnosticGeneration, 1);
+  f.barrage.pending = deferred(); const late = s.sendBarrage('secret-content');
+  await f.client.leave(s); const count = events.length;
+  f.barrage.pending.resolve(); await assert.rejects(late, /released/); assert.equal(events.length, count);
+});
+
+test('OHOS preview reports setView binding and diagnostics cannot change legacy send receipts', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+  const events = []; const preview = new f.Session('room', 1, true, e => events.push(e), async () => {}, false, true);
+  await f.client.enter(preview);
+  assert.deepEqual(events.filter(e => e.type === 'diagnostic').map(e => e.diagnosticState), ['OBSERVED', 'UNAVAILABLE']);
+  await f.client.leave(preview);
+  const s = new f.Session('room', 2, false, e => { if (e.type === 'diagnostic') throw new Error('consumer'); }, async () => {}, false, true);
+  await f.client.enter(s); s.observe(); s.audienceRenderer.onMixStreamViewCreated('surface');
+  await s.sendBarrage('message');
+  f.barrage.pending = deferred(); const sending = s.sendBarrage('message');
+  const error = Object.assign(new Error('original'), { code: 'private-text' });
+  f.barrage.pending.reject(error); await assert.rejects(sending, e => e === error);
+  await f.client.leave(s);
+});
+
+test('OHOS IM observes real callbacks on the sole listener and retires replaced subscriptions', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+  const module = new f.Module({}); const events = [];
+  const listen = (diagnosticEnabled) => module.call('listen', JSON.stringify({ id: 'same', groups: ['room-secret'], diagnosticEnabled }), e => events.push(e));
+  listen(false); let listener = [...f.imListeners][0];
+  listener.onConnecting(); listener.onConnectSuccess(); listener.onConnectFailed(6013, 'secret-sdk-message');
+  assert.equal(events.length, 0); assert.equal(f.uuidCalls(), 0);
+  listen(true); const old = listener; listener = [...f.imListeners][0];
+  assert.equal(f.imListeners.size, 1); assert.equal(f.groupListeners.size, 1);
+  old.onConnecting(); listener.onConnecting(); listener.onConnectSuccess(); listener.onConnectFailed(6013, 'secret-sdk-message');
+  assert.deepEqual(events.map(e => e.diagnosticState), ['CONNECTING', 'CONNECTED', 'FAILED']);
+  assert.equal(events[2].code, 6013); assert.equal(new Set(events.map(e => e.instanceId)).size, 1);
+  assert.equal(events.every(e => e.diagnosticGeneration === 1), true);
+  assert.equal(JSON.stringify(events).includes('secret'), false);
+  listener.onConnecting(); listener.onConnectSuccess();
+  assert.deepEqual(events.slice(-2).map(e => e.diagnosticGeneration), [2, 2]);
+  listen(true); listener = [...f.imListeners][0]; listener.onConnectFailed(6013, 'secret');
+  assert.equal(events.at(-1).diagnosticGeneration, 1);
+  assert.notEqual(events.at(-1).instanceId, events[0].instanceId);
+  listener.onUserSigExpired(); assert.equal(events.at(-1).type, 'expired');
+  module.onDestroy(); const count = events.length; listener.onConnecting();
+  assert.equal(events.length, count); assert.equal(f.imListeners.size, 0); assert.equal(f.groupListeners.size, 0);
+});
+
+
+test('OHOS view forwards opt-in and operation IDs while retaining Boolean/message SDK callbacks', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
+  const events = []; const view = new f.View(); view.setProp('nativeLiveEvent', e => events.push(e)); view.attach();
+  const join = deferred(); view.call('sdkJoin', JSON.stringify({ generation: 1, liveId: 'room', diagnosticEnabled: true }), join.resolve);
+  assert.equal((await join.promise).success, true); view.call('sdkObserve', JSON.stringify({ generation: 1 }), null);
+  view.session.audienceRenderer.onMixStreamViewCreated('surface');
+  const operationId = randomUUID();
+  view.call('sendBarrage', JSON.stringify({ message: 'secret-message', operationId }), null);
+  const command = events.at(-1); assert.equal(command.type, 'command'); assert.equal(command.operationId, operationId);
+  f.barrage.pending = deferred(); const reply = deferred();
+  view.call('sdkSendBarrage', JSON.stringify({ generation: 1, message: 'secret-message', operationId }), reply.resolve);
+  f.barrage.pending.reject(Object.assign(new Error('old-business-message'), { code: 10017 }));
+  const result = await reply.promise;
+  assert.equal(result.success, false); assert.equal(result.message, 'old-business-message');
+  const diagnostic = events.find(e => e.diagnosticKind === 'BARRAGE_RESULT');
+  assert.equal(diagnostic.operationId, operationId); assert.equal(diagnostic.code, 10017);
+  f.barrage.pending = deferred(); const next = deferred();
+  view.call('sdkSendBarrage', JSON.stringify({ generation: 1, message: 'secret-message' }), next.resolve);
+  f.barrage.pending.reject(Object.assign(new Error('old-text'), { code: 'private-text' }));
+  assert.equal((await next.promise).message, 'old-text');
+  assert.equal(events.filter(e => e.diagnosticKind === 'BARRAGE_RESULT').at(-1).code, undefined);
+  view.onDestroy(); await tick();
+});
+
+
+test('OHOS diagnostic extraction preserves null and undefined SDK rejection values', async () => {
+  for (const enabled of [false, true]) {
+    const f = fixture(); await f.client.login(123, 'viewer', 'sig', {});
+    const events = []; const s = new f.Session('room', 1, false, e => events.push(e), async () => {}, false, enabled);
+    await f.client.enter(s); s.observe();
+    for (const error of [null, undefined]) {
+      f.barrage.pending = deferred(); const sending = s.sendBarrage('private-content');
+      f.barrage.pending.reject(error);
+      await sending.then(() => assert.fail('SDK rejection must remain a rejection'), actual => assert.equal(actual, error));
+      const diagnostic = events.filter(e => e.diagnosticKind === 'BARRAGE_RESULT');
+      if (enabled) { assert.equal(diagnostic.at(-1).diagnosticState, 'FAILED'); assert.equal(diagnostic.at(-1).code, undefined); }
+      else { assert.equal(diagnostic.length, 0); assert.equal(f.uuidCalls(), 0); }
+    }
+    await f.client.leave(s);
+  }
 });

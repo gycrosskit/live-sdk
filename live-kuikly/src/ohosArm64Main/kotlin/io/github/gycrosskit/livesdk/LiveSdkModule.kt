@@ -78,11 +78,14 @@ class LiveSdkModule : Module() {
     /** 中立 IM 事件复用 LiveImObserver；过滤和订阅失效在组件，业务解析及恢复策略在宿主。 */
     fun observeIm(groupIds: Set<String>, observer: LiveImObserver, onFailure: () -> Unit): () -> Unit {
         val groups = groupIds.map(String::trim).filter(String::isNotEmpty).toSet()
-        return observe("listen", "unlisten", JSONObject().put("groups", JSONArray().apply {
+        return observe("listen", "unlisten", JSONObject().put("diagnosticEnabled", (observer as? LiveDiagnosticObserver)?.liveDiagnosticsEnabled == true).put("groups", JSONArray().apply {
             groups.sorted().forEach { put(it) }
         }), onFailure) { event ->
             val group = event.optString("groupId")
             when (event.optString("type")) {
+                "diagnostic" -> event.toLiveDiagnosticOrNull()?.let { observation ->
+                    runCatching { (observer as? LiveDiagnosticObserver)?.onLiveDiagnostic(observation) }
+                }
                 "data" -> if (group in groups) observer.onRestCustomData(group, event.optString("payload"))
                 "removed" -> if (group in groups) observer.onCurrentUserRemoved(group, event.optString("operatorUserId"))
                 "dismissed" -> if (group in groups) observer.onGroupDismissed(group)

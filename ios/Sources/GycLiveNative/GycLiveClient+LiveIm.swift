@@ -44,6 +44,8 @@ extension GycLiveClient {
 /// SDK 的无群组终态事件同样校验 Listener 身份，覆盖断开后重连同一房间的迟到回调。
 final class LiveImListener: NSObject, V2TIMGroupListener, V2TIMSDKListener {
     private weak var client: GycLiveClient?
+    private let connectionId = UUID().uuidString.lowercased()
+    private var connectionGeneration: Int64 = 0
     init(client: GycLiveClient) { self.client = client }
 
     private func deliver(groupID: String? = nil, _ event: @escaping @MainActor (GycLiveImObserver) -> Void) {
@@ -73,6 +75,17 @@ final class LiveImListener: NSObject, V2TIMGroupListener, V2TIMSDKListener {
         guard let groupID else { return }
         deliver(groupID: groupID) { $0.onGroupDismissed(groupId: groupID) }
     }
+
+    private func connection(_ state: String, code: Int32? = nil) {
+        deliver { [self] observer in
+            guard let target = observer as? GycLiveImConnectionObserver else { return }
+            if state == "CONNECTING" || connectionGeneration == 0 { connectionGeneration += 1 }
+            target.onLiveImConnection(instanceId: connectionId, generation: connectionGeneration, state: state, code: code)
+        }
+    }
+    func onConnecting() { connection("CONNECTING") }
+    func onConnectSuccess() { connection("CONNECTED") }
+    func onConnectFailed(_ code: Int32, err: String?) { connection("FAILED", code: code) }
 
     private func terminal(_ event: @escaping @MainActor (GycLiveImObserver) -> Void) {
         LiveMainThread.run { [weak self] in

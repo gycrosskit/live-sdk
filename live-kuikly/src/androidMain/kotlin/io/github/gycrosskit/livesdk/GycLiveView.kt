@@ -110,7 +110,7 @@ class GycLiveView internal constructor(
                 if (player == null || message.isBlank()) callback?.invoke(mapOf("success" to false, "message" to "Not ready"))
                 else {
                     val token = generation
-                    player.sendBarrage(message) { success, description ->
+                    player.sendBarrage(message, runCatching { JSONObject(params ?: "{}").optString("operationId") }.getOrDefault("")) { success, description ->
                         callback?.invoke(mapOf("success" to (success && token == generation), "message" to if (token == generation) description else "Released"))
                     }
                 }
@@ -178,7 +178,7 @@ class GycLiveView internal constructor(
             preview?.update(request.active, lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true)
         } else if (audience == null && request.active) {
             val token = ++generation
-            val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks { if (token == generation) emit(it) }, likeReporter)
+            val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks({ room?.diagnostics == true }) { if (token == generation) emit(it) }, likeReporter)
             audience = player
             if (request.deltaAudienceEvents) player.setAudienceListRequest(audienceRequest.value)
             addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

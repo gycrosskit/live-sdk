@@ -11,6 +11,11 @@ interface LiveAudiencePlatform : LiveHostFollowGateway {
     fun refreshAudience()
 }
 
+/** 可选操作关联，不改变旧平台/业务回执签名。 */
+interface LiveBarrageOperationPlatform {
+    fun sendBarrage(message: String, operationId: String, onFinished: (Boolean, String) -> Unit)
+}
+
 /** 平台只转换 SDK 数据；列表去重、消息上限和最终快照由 commonMain 维护。 */
 interface LiveAudiencePlatformObserver {
     fun joined(host: LiveAudienceHostSnapshot, introduction: String)

@@ -7,7 +7,7 @@ import { V2TIMManager, V2TIMSDKListener, V2TIMGroupListener } from '@tencentclou
 
 interface Input {
   id?: string; groups?: string[]; privacyGranted?: boolean; sdkAppId?: number; userId?: string; userSig?: string;
-  nickname?: string; avatarUrl?: string; allowed?: boolean;
+  nickname?: string; avatarUrl?: string; allowed?: boolean; diagnosticEnabled?: boolean;
 }
 interface Failure { code?: number; }
 
@@ -31,7 +31,7 @@ export class GycLiveModule extends KuiklyRenderBaseModule {
     catch (_) { callback?.({ success: false, message: 'Invalid live command' }); return null; }
     if (input === null || typeof input !== 'object') { callback?.({ success: false, message: 'Invalid live command' }); return null; }
     if (method === 'listen') {
-      if (input.id && callback) this.listen(input.id, Array.isArray(input.groups) ? input.groups : [], callback);
+      if (input.id && callback) this.listen(input.id, Array.isArray(input.groups) ? input.groups : [], callback, input.diagnosticEnabled === true);
       return null;
     }
     if (method === 'unlisten') {
@@ -89,7 +89,7 @@ export class GycLiveModule extends KuiklyRenderBaseModule {
     } else throw new Error('Unsupported live command');
   }
 
-  private listen(id: string, groups: string[], callback: KuiklyRenderCallback): void {
+  private listen(id: string, groups: string[], callback: KuiklyRenderCallback, diagnosticEnabled: boolean = false): void {
     this.stopObserver(id);
     if (!GycLiveClient.isReady()) { callback({ type: 'failed' }); return; }
     const allowedGroups = new Set(groups.filter(group => typeof group === 'string' && group.trim().length > 0));
@@ -115,7 +115,22 @@ export class GycLiveModule extends KuiklyRenderBaseModule {
       onGroupDismissed: (groupId) => { if (allowedGroups.has(groupId)) emit({ type: 'dismissed', groupId }); },
       onGroupRecycled: (groupId) => { if (allowedGroups.has(groupId)) emit({ type: 'dismissed', groupId }); }
     };
+    const instanceId = diagnosticEnabled ? util.generateRandomUUID(true) : '';
+    let connectionGeneration = 0;
+    const connection = (state: string, code?: number): void => {
+      if (!diagnosticEnabled || !active || this.destroyed || sdk.getLoginUser() !== user) return;
+      if (state === 'CONNECTING') connectionGeneration++;
+      else if (connectionGeneration === 0) connectionGeneration = 1;
+      try {
+        emit({ type: 'diagnostic', diagnosticKind: 'IM_CONNECTION', diagnosticState: state,
+          diagnosticSource: 'OHOS_IM_SDK', instanceId, diagnosticGeneration: connectionGeneration,
+          code: Number.isInteger(code) ? code : undefined });
+      } catch (_) { /* 诊断消费者不能打断 SDK listener。 */ }
+    };
     const account: V2TIMSDKListener = {
+      onConnecting: () => connection('CONNECTING'),
+      onConnectSuccess: () => connection('CONNECTED'),
+      onConnectFailed: (code, _message) => connection('FAILED', code),
       onKickedOffline: () => { if (active && !this.destroyed && (!sdk.getLoginUser() || sdk.getLoginUser() === user)) callback({ type: 'kickedOffline' }); },
       onUserSigExpired: () => { if (active && !this.destroyed && (!sdk.getLoginUser() || sdk.getLoginUser() === user)) callback({ type: 'expired' }); }
     };

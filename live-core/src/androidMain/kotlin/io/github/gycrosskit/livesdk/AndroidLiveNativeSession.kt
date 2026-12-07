@@ -31,6 +31,8 @@ class AndroidLiveAudienceSession(
      * @param callback 当前操作完成回执，Native 结果在 Main 交付。
      */
     fun sendBarrage(message: String, callback: (Boolean, String) -> Unit) = player.sendBarrage(message, callback)
+    /** operationId 为宿主随机诊断号；不会改变弹幕原文或业务回执。 */
+    fun sendBarrage(message: String, operationId: String, callback: (Boolean, String) -> Unit) = player.sendBarrage(message, operationId, callback)
     /** 将一次本地点赞加入当前会话的合并批次。 */
     fun like() = player.like()
     /** 切换当前主播关注目标；在途操作不会重复发送。 */

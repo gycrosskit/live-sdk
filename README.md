@@ -6,6 +6,8 @@ Maven 正式版本 [1.1.3](https://github.com/gycrosskit/live-sdk/releases/tag/1
 
 Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费验证边界见[功能与平台差异](docs/功能与平台差异.md#kuikly-版本与宿主选择)。
 
+当前发布候选为 Maven / iOS Git Pod / OHPM `1.1.10`，Native 标签为 `native-1.1.10`，尚未取得本版本发布和精确远程消费回执。新增可选业务诊断：观察实际渲染绑定、弹幕数字失败码及组件自有 IM listener 的连接回执；三端观看首帧缺少当前路径的可信来源，明确返回 `UNAVAILABLE`。不切换播放器，不改变关注快照及业务结果。接入、来源和未验收范围见[诊断合同](docs/功能与平台差异.md#一期业务诊断源码候选)。
+
 OHOS 单 Ability 接入：`GycLiveView.setProp("pictureInPictureHostManaged", true)` 支持宿主在单 Ability 内管理直播与首页展示，不强制把整个应用退后台，默认不改变旧窗口策略。字段合同与验收边界见[功能与平台差异](docs/功能与平台差异.md)；历史冻结 RC 不包含此字段；本页渠道版本的交付范围以对应 Release 为准。
 
 `1.1.9` 的 Android、iOS 看播和静音预览使用 `LiveCoreView`，鸿蒙保留 `1.1.8` 的混流 PiP 修复。Kuikly 可显式开启人数、名单和弹幕增量。实际发布、消费和真机证据按渠道记录，见[功能与平台差异](docs/功能与平台差异.md)。
@@ -73,7 +75,7 @@ flowchart TB
 | 根 `live-sdk` | Gradle 聚合工程 | 不发布 Maven 产品；统一两个子模块的 group/version 与 POM 许可 |
 | `live-core` | Android、iOS、OHOS | 公共观看/预览状态机、快照与互动；OHOS 经 `LiveAudiencePlatform` 接入原生 HAR，编译证据按固定 SHA 记录，未做设备验收 |
 | `live-kuikly` | Android、iOS、OHOS RC | Kuikly Native DSL、KuiklyCompose 与薄原生视频 View，无第二套 CMP UI |
-| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP，候选 Pod `1.1.8` / tag `native-1.1.8`，默认 Core、可选 Renderer |
+| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP，候选 Pod `1.1.10` / tag `native-1.1.10`，默认 Core、可选 Renderer |
 
 Android 最低 API 24。iOS Native 链接的已验证部署基线为 iOS 15，应用同时遵循所选腾讯 SDK 的部署要求。已验证工具链为 Kotlin `2.2.21-1.0.0`、AGP `8.10.1`、当前源码 Kuikly `2.29.1-2.0.21-ohos` / Render `2.29.1`。
 
@@ -81,15 +83,15 @@ Android 最低 API 24。iOS Native 链接的已验证部署基线为 iOS 15，�
 
 ## 安装
 
-已发布的 Maven `1.1.4`，视频 SDK 使用以下两产品坐标，完整公开消费状态见页首；不再依赖根 `live-sdk`。只使用中立协议或原生会话时依赖 `live-core` 同版本：
+以下为 `1.1.10` 发布后的安装坐标，发布及精确消费状态见页首。视频 SDK 使用 `live-kuikly`，只使用中立协议或原生会话时依赖 `live-core` 同版本，不依赖根 `live-sdk`：
 
 ```kotlin
 commonMain.dependencies {
-    implementation("com.github.gycrosskit.live-sdk:live-kuikly:1.1.4")
+    implementation("com.github.gycrosskit.live-sdk:live-kuikly:1.1.10")
 }
 ```
 
-已发布的 iOS Git Pod tag [`native-1.1.3`](https://github.com/gycrosskit/live-sdk/tree/native-1.1.3) / Pod `1.1.3`，默认 `Core`、Kuikly 另接 `Renderer`；当前安装与宿主薄 adapter 见[接入指南](docs/接入指南.md#ios-framework-导出)。下方 `0.2.1-rc.13` 的固定坐标、证明与 Swift 接线均保留为历史。
+配套 iOS Git Pod 使用 `native-1.1.10` / Pod `1.1.10`，默认 `Core`、Kuikly 另接同标签 `Renderer`；当前安装与宿主薄 adapter 见[接入指南](docs/接入指南.md#ios-framework-导出)。下方 `0.2.1-rc.13` 的固定坐标、证明与 Swift 接线均保留为历史。
 
 在 `settings.gradle.kts` 添加依赖仓库：
 
@@ -119,14 +121,14 @@ dependencyResolutionManagement {
 
 Kuikly group 固定从腾讯 Maven 读取 metadata 和实际产物，避免其他镜像先返回 metadata、随后 AAR 缺失时 Gradle 无法切源。此规则只匹配 `com.tencent.kuikly-open`，保留其他 SDK 的仓库选择；本轮响应与边界见 [rc.5 验收记录](docs/0.2.1-rc.5远程发布验收.md)。
 
-已发布版本 `1.1.4` 的 Kuikly 坐标继续包含 `io.github.gycrosskit.livesdk.kuikly.LiveVideo` Composable。已发布同名Native DSL在 `io.github.gycrosskit.livesdk` 包。在 KMP 的 `commonMain.dependencies` 声明 Kuikly 依赖，同一应用全部模块固定同版本。当前 OHOS 宿主使用 Kotlin/Compose compiler `2.2.21-1.0.0`，`pluginManagement` 也配置上述受限 Eazytec 仓库；表情协议只需 `live-core`；完整观看使用 `live-kuikly`，三端原生接线须分别安装配套 Pod/HAR：
+`1.1.10` 保留 `io.github.gycrosskit.livesdk.kuikly.LiveVideo` Composable 及 `io.github.gycrosskit.livesdk` 包中的同名 Native DSL。在 KMP 的 `commonMain.dependencies` 声明 Kuikly 依赖，同一应用全部模块固定同版本。当前 OHOS 宿主使用 Kotlin/Compose compiler `2.2.21-1.0.0`，`pluginManagement` 也配置上述受限 Eazytec 仓库；表情协议只需 `live-core`；完整观看使用 `live-kuikly`，三端原生接线须分别安装配套 Pod/HAR：
 
 ```kotlin
 // Kuikly Native DSL
-implementation("com.github.gycrosskit.live-sdk:live-kuikly:1.1.4")
+implementation("com.github.gycrosskit.live-sdk:live-kuikly:1.1.10")
 ```
 
-已发布版本的 Android 传递依赖 `atomicx-core:4.3.3.29` 和 `imsdk-plus:9.1.7818`。iOS 应用保留 `IosLiveSdkBridge` 的薄协议映射。原生 Pod `GycLiveNative` 承接 SDK 实现，独立于 `Shared.framework`，厂商版本固定为 AtomicXCore `4.3.9`、RTCRoomEngine/Professional `4.3.9` 和 IM `9.1.7818`；Kuikly 使用 `native-1.1.3` 的 `GycLiveNative/Renderer`，并按 Framework 导出模块映射薄 adapter；模块名为 `LiveKuikly` 时使用 Maven 标签 `1.1.4` 的 [GycLiveView.swift](https://github.com/gycrosskit/live-sdk/blob/1.1.4/live-kuikly/ios/GycLiveView.swift)。Renderer 的 `OpenKuiklyIOSRender` 版本由宿主统一选择。KLIB 不能代替原厂 SDK 或 Swift 接线，详见 [接入指南](docs/接入指南.md)。
+候选沿用 `1.1.9` 的厂商依赖：Android `atomicx-core:4.3.3.29` 和 `imsdk-plus:9.1.7818`；iOS AtomicXCore `4.3.9`、RTCRoomEngine/Professional `4.3.9` 和 IM `9.1.7818`。iOS 应用保留 `IosLiveSdkBridge` 的薄协议映射，原生 Pod 独立于 `Shared.framework`；Kuikly 使用 `native-1.1.10` 的 `GycLiveNative/Renderer`，并按 Framework 导出模块映射薄 adapter；模块名为 `LiveKuikly` 时使用同一候选的 [GycLiveView.swift](live-kuikly/ios/GycLiveView.swift)。Renderer 的 `OpenKuiklyIOSRender` 版本由宿主统一选择。KLIB 不能代替原厂 SDK 或 Swift 接线，详见 [接入指南](docs/接入指南.md)。
 
 ## iOS 原生接入
 
@@ -164,7 +166,7 @@ LiveVideo {
 ```kotlin
 import io.github.gycrosskit.livesdk.LiveEmojiProtocol
 
-// 三端纯协议宿主：implementation("com.github.gycrosskit.live-sdk:live-core:1.1.4")
+// 三端纯协议宿主（发布后）：implementation("com.github.gycrosskit.live-sdk:live-core:1.1.10")
 val catalog = LiveEmojiProtocol.items // 每项提供 display 展示字符和 token 收发原文
 val outgoing = LiveEmojiProtocol.encode("你好😮‍💨❤️") // 你好[TUIEmoji_Sigh][TUIEmoji_Heart]
 val incoming = LiveEmojiProtocol.decode("[TUIEmoji_Heart][TUIEmoji_Unknown]") // ❤️[TUIEmoji_Unknown]

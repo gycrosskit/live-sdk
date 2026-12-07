@@ -1,3 +1,11 @@
+## 1.1.10
+
+- 新增默认关闭的 `diagnostic-v1` 观察，记录真实混流输出绑定及代次；预览仅确认 SDK `setView`，首帧明确为 `UNAVAILABLE`。
+- 弹幕两跳命令保留随机操作号，回执使用发送时渲染代次和实际 SDK 整数码，未知码省略；原 Promise 拒绝值和业务 Bool/message 保留。
+- 修正诊断失败分支的 ArkTS 任意类型 throw，改用 Promise 拒绝透传，保留 null/undefined SDK 失败值。
+- IM 连接观察复用原有唯一 listener，隔离已撤销订阅、旧账号和销毁后的回调；不携带房间、消息、账号或厂商文本。
+- 保留既有 AtomicPlayer、混流 PiP、关注快照及会话清理。配套 Maven 与 iOS Git Pod `1.1.10`；发布、精确安装和设备验收分别记录。
+
 ## 1.1.9
 
 - 腾讯依赖保持 AtomicXCore `5.3.6`、IM SDK `9.1.7834`、LiteAV Professional `13.6.9323`，最低 API 14。
