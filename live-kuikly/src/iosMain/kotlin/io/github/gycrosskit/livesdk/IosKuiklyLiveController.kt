@@ -105,7 +105,7 @@ class IosKuiklyLiveController private constructor(
                 if (player == null || message.isBlank()) callback(JSONObject().put("success", false).put("message", "Not ready").toString())
                 else {
                     val token = generation
-                    player.sendBarrage(message) { success, description ->
+                    player.sendBarrage(message, runCatching { JSONObject(params).optString("operationId") }.getOrDefault("")) { success, description ->
                         callback(JSONObject().put("success", success && token == generation)
                             .put("message", if (token == generation) description else "Released").toString())
                     }
@@ -141,7 +141,7 @@ class IosKuiklyLiveController private constructor(
             try {
                 val token = ++generation
                 val player = IosLiveAudienceSession(request.liveId,
-                    kuiklyLiveCallbacks { publish(it, token) },
+                    kuiklyLiveCallbacks({ room?.diagnostics == true }) { publish(it, token) },
                     likeReporter, request.deltaAudienceEvents)
                 if (request.deltaAudienceEvents) player.setAudienceListRequest(audienceRequest.value)
                 audience = player

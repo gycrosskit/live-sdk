@@ -63,6 +63,7 @@ internal class KuiklyNativeLiveController(
             else -> {
                 if (event.optLong("generation") != generation) return
                 when (event.optString("type")) {
+                    "diagnostic" -> if (room?.diagnostics == true) event.toLiveDiagnosticOrNull()?.let { publish(it.toLiveDiagnosticFields()) }
                     "pictureInPictureChanged" -> observer?.pictureInPictureChanged(event.optBoolean("enabled"))
                     "ended" -> observer?.liveEnded()
                     "kickedOut" -> observer?.kickedOut()
@@ -119,7 +120,7 @@ internal class KuiklyNativeLiveController(
                 preview = AtomicLivePreviewController(request.liveId, object : AtomicLivePreviewPlayback {
                     override fun start(liveId: String, callback: AtomicLivePreviewPlayback.Callback) {
                         previewCallback = callback
-                        native("sdkPreview", token, { put("liveId", liveId) })
+                        native("sdkPreview", token, { put("liveId", liveId); put("diagnosticEnabled", request.diagnostics) })
                     }
                     override fun stopAndDetach(liveId: String) {
                         previewCallback = null
@@ -131,11 +132,11 @@ internal class KuiklyNativeLiveController(
             preview?.setLifecycleStarted(true)
         } else if (audience == null) {
             val token = ++generation
-            val session = LiveBridgeAudienceSession(request.liveId, object : LiveAudiencePlatform {
+            val session = LiveBridgeAudienceSession(request.liveId, object : LiveAudiencePlatform, LiveBarrageOperationPlatform {
                 override var currentUserId: String = ""
                 override fun join(liveId: String, observer: LiveAudiencePlatformObserver) {
                     this@KuiklyNativeLiveController.observer = observer
-                    native("sdkJoin", token, { put("liveId", liveId); put("audienceDelta", request.deltaAudienceEvents) }) { result ->
+                    native("sdkJoin", token, { put("liveId", liveId); put("audienceDelta", request.deltaAudienceEvents); put("diagnosticEnabled", request.diagnostics) }) { result ->
                         // join 回调仍须交公共状态机结算；released 的旧实例不能更新当前快照。
                         if (result.optBoolean("success")) {
                             currentUserId = result.optString("userId")
@@ -158,6 +159,9 @@ internal class KuiklyNativeLiveController(
                 override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) {
                     native("sdkSendBarrage", token, { put("message", message) }) { onFinished(it.optBoolean("success"), it.optString("message")) }
                 }
+                override fun sendBarrage(message: String, operationId: String, onFinished: (Boolean, String) -> Unit) {
+                    native("sdkSendBarrage", token, { put("message", message); put("operationId", operationId) }) { onFinished(it.optBoolean("success"), it.optString("message")) }
+                }
                 override fun sendLike(count: Int, onFinished: (Boolean) -> Unit) {
                     native("sdkLike", token, { put("count", count) }) { onFinished(it.optBoolean("success")) }
                 }
@@ -177,7 +181,7 @@ internal class KuiklyNativeLiveController(
                         callback(if (it.optBoolean("success")) LiveFollowResult.Success(it.optLong("fansCount")) else LiveFollowResult.Failure(it.optString("message")))
                     }
                 }
-            }, kuiklyLiveCallbacks { publish(it, token) }, likeReporter)
+            }, kuiklyLiveCallbacks({ room?.diagnostics == true }) { publish(it, token) }, likeReporter)
             audience = session
             snapshots = scope.launch {
                 session.snapshots.collectKuiklyAudienceEvents(request, audienceRequest, audienceListResults,
@@ -205,7 +209,7 @@ internal class KuiklyNativeLiveController(
                 }
                 sendAudienceListRequest(generation)
             }
-            "sendBarrage" -> audience?.sendBarrage(event.optString("message")) { ok, message -> complete(ok, message) } ?: complete(false, "Not ready")
+            "sendBarrage" -> audience?.sendBarrage(event.optString("message"), event.optString("operationId")) { ok, message -> complete(ok, message) } ?: complete(false, "Not ready")
             "toggleFollow" -> audience?.toggleFollow()
             "enterPictureInPicture" -> complete(false, "Picture in picture requires a native video node")
         }

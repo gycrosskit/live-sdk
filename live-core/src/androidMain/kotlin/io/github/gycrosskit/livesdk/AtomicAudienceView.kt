@@ -49,6 +49,7 @@ class AtomicAudienceView(
     private val listener: AtomicAudienceListener,
     likeReporter: LiveLikeReporter,
 ) : LiveAudienceCommands {
+    private val diagnostics = LiveDiagnosticEmitter { if (interactionStoresReleased) null else listener as? LiveDiagnosticObserver }
     // 会话资源：所有 AtomicX Store 和回调都限定在本实例生命周期内。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val liveListStore = LiveListStore.shared()
@@ -82,6 +83,14 @@ class AtomicAudienceView(
     private var barrageStore: BarrageStore? = null
     private var audienceStore: LiveAudienceStore? = null
     private var interactionStoresReleased = false
+    private val renderAttachment = object : android.view.View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: android.view.View) {
+            if (!interactionStoresReleased) diagnostics.bound(LiveDiagnosticSource.ANDROID_LIVE_CORE_VIEW)
+        }
+        override fun onViewDetachedFromWindow(view: android.view.View) = Unit
+    }
+
+    init { liveCoreView.addOnAttachStateChangeListener(renderAttachment) }
 
     private val liveListListener = object : LiveListListener() {
         override fun onLiveEnded(liveID: String, reason: LiveEndedReason, message: String) {
@@ -365,7 +374,17 @@ class AtomicAudienceView(
     private fun audienceUserSnapshot(user: LiveUserInfo) =
         LiveAudienceUserSnapshot(user.userID, user.userName, user.avatarURL)
 
-    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) {
+    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) = sendBarrage(message, null, onFinished)
+
+    fun sendBarrage(message: String, operationId: String?, onFinished: (Boolean, String) -> Unit) {
+        val operation = diagnostics.operationId(operationId)
+        val renderGeneration = diagnostics.generation
+        fun observed(success: Boolean, code: Int? = null) {
+            if (operation == null) return
+            if (!interactionStoresReleased) diagnostics.emit(LiveDiagnosticKind.BARRAGE_RESULT,
+                if (success) LiveDiagnosticState.SUCCEEDED else LiveDiagnosticState.FAILED,
+                LiveDiagnosticSource.ANDROID_BARRAGE_STORE, code, operation, renderGeneration)
+        }
         val store = barrageStore
         if (store == null) {
             post { onFinished(false, context.getString(R.string.atomic_audience_not_ready)) }
@@ -377,14 +396,14 @@ class AtomicAudienceView(
                 emptyMap(),
                 object : CompletionHandler {
                     override fun onSuccess() {
-                        post { onFinished(true, "") }
+                        post { observed(true); onFinished(true, "") }
                     }
 
                     override fun onFailure(code: Int, desc: String) {
                         AtomicAudienceRuntimeRegistry.warning(
                             "AtomicX 弹幕发送失败，liveId=$liveId, code=$code, message=$desc",
                         )
-                        post { onFinished(false, desc) }
+                        post { observed(false, code); onFinished(false, desc) }
                     }
                 },
             )
@@ -429,6 +448,7 @@ class AtomicAudienceView(
      * 这里只尽早切断当前房间监听，防止错误页或退出动画期间的迟到事件继续修改页面快照。
      */
     private fun releaseRoomResources() {
+        liveCoreView.removeOnAttachStateChangeListener(renderAttachment)
         liveListStore.removeLiveListListener(liveListListener)
         releaseInteractionStores()
         roomInfoController.release()

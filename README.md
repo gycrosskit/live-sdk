@@ -6,6 +6,8 @@ Maven 正式版本 [1.1.3](https://github.com/gycrosskit/live-sdk/releases/tag/1
 
 Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费验证边界见[功能与平台差异](docs/功能与平台差异.md#kuikly-版本与宿主选择)。
 
+一期业务诊断为未发布源码候选：可选观察当前渲染绑定、弹幕数字失败码及组件自有 IM listener 的连接回执；三端观看首帧缺少当前路径的可信来源，明确返回 `UNAVAILABLE`。不切换播放器，不改变关注快照及业务结果。接入、来源和未验收范围见[诊断合同](docs/功能与平台差异.md#一期业务诊断源码候选)。
+
 OHOS 单 Ability 接入：`GycLiveView.setProp("pictureInPictureHostManaged", true)` 支持宿主在单 Ability 内管理直播与首页展示，不强制把整个应用退后台，默认不改变旧窗口策略。字段合同与验收边界见[功能与平台差异](docs/功能与平台差异.md)；历史冻结 RC 不包含此字段；本页渠道版本的交付范围以对应 Release 为准。
 
 `1.1.9` 的 Android、iOS 看播和静音预览使用 `LiveCoreView`，鸿蒙保留 `1.1.8` 的混流 PiP 修复。Kuikly 可显式开启人数、名单和弹幕增量。实际发布、消费和真机证据按渠道记录，见[功能与平台差异](docs/功能与平台差异.md)。

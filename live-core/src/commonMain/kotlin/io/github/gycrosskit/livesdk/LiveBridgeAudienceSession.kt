@@ -112,12 +112,16 @@ class LiveBridgeAudienceSession internal constructor(
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = store.snapshots
     override val snapshot get() = store.snapshot()
 
-    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) {
+    override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) = sendBarrage(message, "", onFinished)
+
+    fun sendBarrage(message: String, operationId: String, onFinished: (Boolean, String) -> Unit) {
         if (released || !session.isJoined || message.isBlank()) { onFinished(false, "Not ready"); return }
-        platform.sendBarrage(message) { success, description ->
+        val complete: (Boolean, String) -> Unit = { success, description ->
             val current = !released && session.isJoined
             onFinished(success && current, if (current) description else "Released")
         }
+        if (platform is LiveBarrageOperationPlatform) platform.sendBarrage(message, operationId, complete)
+        else platform.sendBarrage(message, complete)
     }
     override fun like() { if (!released && session.isJoined) likes.like() }
     override fun refreshAudience() { if (!released && session.isJoined) { platform.refreshAudience(); follow.refreshFans() } }

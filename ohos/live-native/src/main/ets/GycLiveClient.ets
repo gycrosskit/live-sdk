@@ -1,14 +1,21 @@
 import { AtomicPlayer, AtomicLiveController, AtomicLiveView, AtomicLiveViewType, BarrageStore,
   Barrage, BarrageType, LikeStore, LikeListener, LiveAudienceStore, LiveAudienceListener,
   LiveListStore, LiveInfo, LiveUserInfo, LoginStore, LoginStatus,
-  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge, SubscriptionToken } from '@tencentcloud/atomicxcore';
+  PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge, SubscriptionToken, ErrorInfo } from '@tencentcloud/atomicxcore';
 import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { AtomicLiveControllerImpl } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicLiveControllerImpl';
 import { AtomicSeatLayout, AtomicViewListMode } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicSeatLayout';
 
 export interface LiveNativeEvent {
   type: string;
   generation?: number;
+  diagnosticKind?: string;
+  diagnosticState?: string;
+  diagnosticSource?: string;
+  instanceId?: string;
+  diagnosticGeneration?: number;
+  operationId?: string;
   state?: string;
   count?: number;
   disabled?: boolean;
@@ -257,6 +264,17 @@ class AudienceRenderController extends AtomicLiveControllerImpl {
   private pipSurfaceId: string = '';
   private onMixedOutputLost: (() => void) | null = null;
 
+  private readonly outputBound: () => void;
+  constructor(type: AtomicLiveViewType, outputBound: () => void) {
+    super(type);
+    this.outputBound = outputBound;
+  }
+
+  private bindOutput(surfaceId: string): void {
+    super.onMixStreamViewCreated(surfaceId);
+    if (surfaceId) this.outputBound();
+  }
+
   retire(): void {
     this.retired = true;
     this.onMixedOutputLost = null;
@@ -270,7 +288,7 @@ class AudienceRenderController extends AtomicLiveControllerImpl {
     if (this.retired) return;
     this.fullscreenSurfaceId = surfaceId;
     // 厂商节点可能因画布或席位变化重建 TEXTURE，PiP 期间不能抢回混流输出。
-    if (!this.pipSurfaceId) super.onMixStreamViewCreated(surfaceId);
+    if (!this.pipSurfaceId) this.bindOutput(surfaceId);
   }
 
   onMixStreamViewDisposed(surfaceId: string): void {
@@ -289,7 +307,7 @@ class AudienceRenderController extends AtomicLiveControllerImpl {
     if (!surfaceId || !this.canUsePictureInPicture()) throw new Error('Picture in picture is not ready');
     this.pipSurfaceId = surfaceId;
     this.onMixedOutputLost = onMixedOutputLost;
-    super.onMixStreamViewCreated(surfaceId);
+    this.bindOutput(surfaceId);
   }
 
   stopPictureInPicture(surfaceId: string): void {
@@ -297,7 +315,7 @@ class AudienceRenderController extends AtomicLiveControllerImpl {
     this.pipSurfaceId = '';
     this.onMixedOutputLost = null;
     super.onMixStreamViewDisposed(surfaceId);
-    if (!this.retired && this.fullscreenSurfaceId) super.onMixStreamViewCreated(this.fullscreenSurfaceId);
+    if (!this.retired && this.fullscreenSurfaceId) this.bindOutput(this.fullscreenSurfaceId);
   }
 }
 
@@ -341,9 +359,15 @@ export class NativeLiveSession {
   private audienceListener: LiveAudienceListener = new LiveAudienceListener();
   private playerListener: PlayerListener = new PlayerListener();
   private playerEventToken: SubscriptionToken | null = null;
+  private readonly diagnosticInstanceId: string;
+  private diagnosticGeneration: number = 0;
+  private readonly diagnosticEnabled: boolean;
 
   constructor(liveId: string, generation: number, preview: boolean, emit: (event: LiveNativeEvent) => void,
-    stopPresentation: () => Promise<void> = async () => {}, audienceDelta: boolean = false) {
+    stopPresentation: () => Promise<void> = async () => {}, audienceDelta: boolean = false,
+    diagnosticEnabled: boolean = false) {
+    this.diagnosticEnabled = diagnosticEnabled;
+    this.diagnosticInstanceId = diagnosticEnabled ? util.generateRandomUUID(true) : '';
     this.liveId = liveId;
     this.generation = generation;
     this.preview = preview;
@@ -352,7 +376,7 @@ export class NativeLiveSession {
     this.audienceDelta = audienceDelta;
     this.audienceSubscribed = !audienceDelta;
     this.player = new AtomicPlayer();
-    this.audienceRenderer = preview ? null : new AudienceRenderController(AtomicLiveViewType.playView);
+    this.audienceRenderer = preview ? null : new AudienceRenderController(AtomicLiveViewType.playView, () => this.outputBound());
     this.view = new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
     this.player.setView(this.view);
     this.player.setVolume(preview ? 0 : 100);
@@ -401,6 +425,8 @@ export class NativeLiveSession {
   }
 
   async open(): Promise<void> {
+    // 预览没有混流输出 hook，只确认已成功返回的 setView，不声称节点挂载或出画。
+    if (this.preview) this.outputBound();
     if (this.preview) {
       this.player.addListener(this.playerListener);
     } else {
@@ -458,9 +484,38 @@ export class NativeLiveSession {
       this.audience(requestId, revision);
     });
   }
-  async sendBarrage(message: string): Promise<void> {
+  private outputBound(): void {
+    if (!this.valid() || !this.diagnosticEnabled) return;
+    const generation = ++this.diagnosticGeneration;
+    this.diagnostic('RENDER_BOUND', 'OBSERVED', 'OHOS_ATOMIC_PLAYER', generation);
+    // AtomicX 5.3.6 没有可归属当前输出的首帧证据，playing 不能代替首帧。
+    this.diagnostic('FIRST_FRAME', 'UNAVAILABLE', 'OHOS_ATOMIC_PLAYER', generation);
+  }
+  private diagnostic(kind: string, state: string, source: string, generation: number,
+    operationId?: string, code?: number): void {
+    if (!this.diagnosticEnabled || !this.valid() || generation < 0) return;
+    try {
+      this.event({ type: 'diagnostic', diagnosticKind: kind, diagnosticState: state,
+        diagnosticSource: source, instanceId: this.diagnosticInstanceId, diagnosticGeneration: generation,
+        operationId, code });
+    } catch (_) { /* 诊断消费者不能改变 SDK 或旧业务回执。 */ }
+  }
+  async sendBarrage(message: string, operationId?: string): Promise<void> {
     if (!this.valid() || !this.barrage || !message.trim()) throw new Error('Not ready');
-    await this.barrage.sendTextMessage(message, new Map<string, string>());
+    const generation = this.diagnosticGeneration;
+    const id = !this.diagnosticEnabled ? undefined : typeof operationId === 'string' && /^(?:[a-z][a-z0-9-]{0,16}:)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(operationId)
+      ? operationId : util.generateRandomUUID(true);
+    try {
+      await this.barrage.sendTextMessage(message, new Map<string, string>());
+    } catch (error) {
+      if (this.diagnosticEnabled) {
+        const code = (error as ErrorInfo | undefined)?.code;
+        this.diagnostic('BARRAGE_RESULT', 'FAILED', 'OHOS_BARRAGE_STORE', generation, id,
+          Number.isInteger(code) ? code : undefined);
+      }
+      throw error;
+    }
+    this.diagnostic('BARRAGE_RESULT', 'SUCCEEDED', 'OHOS_BARRAGE_STORE', generation, id);
     if (!this.valid()) throw new Error('Session released');
   }
   async sendLike(count: number): Promise<void> {

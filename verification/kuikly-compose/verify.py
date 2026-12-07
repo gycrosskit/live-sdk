@@ -44,9 +44,10 @@ classpath = [stdlib, annotations, runtime, kuikly,
              artifact('org.jetbrains.kotlinx', 'kotlinx-coroutines-core-jvm', '1.10.2')]
 sources = sorted(Path(__file__).parent.glob('*.kt')) + [
     ROOT / 'live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/kuikly/LiveVideo.kt',
-    ROOT / 'live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveEventDecoding.kt']
+    ROOT / 'live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveEventDecoding.kt',
+    ROOT / 'live-kuikly/src/commonMain/kotlin/io/github/gycrosskit/livesdk/KuiklyLiveNativeEvents.kt']
 sources += [ROOT / 'live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk' / name for name in (
-    'LiveLikeReporter.kt', 'AtomicAudienceContracts.kt', 'LiveNativeContracts.kt')]
+    'LiveLikeReporter.kt', 'AtomicAudienceContracts.kt', 'LiveNativeContracts.kt', 'LiveDiagnostic.kt')]
 command = ['java', '-cp', os.pathsep.join(map(str, compiler)), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
            '-no-stdlib', '-no-reflect', '-nowarn', '-jvm-target', '11', '-classpath',
            os.pathsep.join(map(str, classpath)), '-Xplugin=' + str(plugin), '-d', str(OUT / 'tests.jar'),

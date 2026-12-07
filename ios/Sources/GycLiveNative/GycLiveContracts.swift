@@ -126,6 +126,11 @@ public protocol GycLiveImObserver {
     func onUserSigExpired()
 }
 
+/// 可选连接观察；由同一 SDK Listener 提供，state 仅为 CONNECTING/CONNECTED/FAILED，不携带厂商文本。
+public protocol GycLiveImConnectionObserver {
+    func onLiveImConnection(instanceId: String, generation: Int64, state: String, code: Int32?)
+}
+
 /// 原生 SDK 适配日志级别，由宿主日志实现消费。
 /// info 为流程诊断，warning 为可恢复异常，error 为操作失败。
 public enum GycLiveLogLevel { case info, warning, error }
