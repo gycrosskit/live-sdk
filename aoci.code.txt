@@ -3,7 +3,7 @@
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/===
 .gitattributes[FC4T]: F:固定文本LF检出以稳定跨平台AOCI字节指纹 | R:- | A:- | S:-
 .gitignore[FC4T]: F:隔离构建、原厂调研包与机器专属Codex配置 | R:- | A:- | S:Git忽略不等于AOCI Scope排除，厂商HAR不进入公开产物
-AGENTS.md[SW8S]: F:约束直播评审、会话与账号归属及AOCI认知维护 | R:code:README.md | A:- | S:prepared与ownsRuntime分开，release不可提前放行共享Store；PiP受理不当作实际浮窗
+AGENTS.md[SW8T]: F:规定直播组件自动评审与专项核查的边界、会话归属检查及 AOCI 维护 | R:code:README.md | A:- | S:prepared 与 ownsRuntime 分开判断，旧回调不得影响新房间，release 不得提前放行共享 Store，PiP 受理不能当作浮窗已显示
 CHANGELOG.md[SV5T]: F:记录直播组件Maven与原生渠道版本变更 | R:code:README.md | A:- | S:1.1.10为可选诊断发布候选，新增真实绑定代次、弹幕关联与IM连接观察，首帧不可用；保留1.1.9播放和历史记录。
 GycLiveNative.podspec[FV8T]: F:声明iOS15静态直播Pod1.1.10的默认Core与可选Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift | A:GycLiveNative | S:Git来源绑定native版本标签；Core精确锁AtomicX与RoomEngine4.3.9、IM9.1.7818、LiteAV13.5.21355。Renderer不带Core或腾讯。
 LICENSE[SG3M]: F:声明Apache2.0许可、再分发义务与免责条款 | R:- | A:- | S:-
