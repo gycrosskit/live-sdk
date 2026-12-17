@@ -178,7 +178,7 @@ interface IosAudiencePlayerObserver {
     fun onAudienceMessageDisabled(userId: String, disabled: Boolean)
 
     /**
-     * RoomEngine 实验 PiP 接口回执；成功不能证明系统浮窗已开始或可见。
+     * AtomicXCore 实验 PiP 接口回执；成功不能证明系统浮窗已开始或可见。
      *
      * @param enabled 平台回报或宿主同步的 PiP 标记；不能独立证明浮窗可见。
      */
@@ -366,7 +366,7 @@ interface IosLiveSdkBridge {
     fun refreshAudience()
 
     /**
-     * 请求 RoomEngine 实验 PiP；返回值表示是否提交，observer 返回接口回执，系统浮窗仍需设备验收。
+     * 请求 AtomicXCore 实验 PiP；返回值表示是否提交，observer 返回接口回执，系统浮窗仍需设备验收。
      *
      * @param wideContent true 使用横向画布，false 使用竖向画布。
      */

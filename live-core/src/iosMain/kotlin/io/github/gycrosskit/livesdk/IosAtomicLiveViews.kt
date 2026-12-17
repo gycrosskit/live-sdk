@@ -169,7 +169,12 @@ class IosAtomicAudienceView(
         leave = ::leaveLive,
     )
 
-    private val observer = object : IosAudiencePlayerObserver, IosAudienceCountObserver {
+    private val observer = object : IosAudiencePlayerObserver, IosAudienceCountObserver, AtomicPlaybackErrorObserver {
+        override fun onPlaybackError(code: Int) {
+            if (resourcesReleased || !ownsJoinedSession()) return
+            (listener as? AtomicPlaybackErrorObserver)?.onPlaybackError(code)
+        }
+
         override fun onAudienceCountChanged(count: Int) {
             if (!resourcesReleased) snapshotStore.updateAudienceCount(count)
         }

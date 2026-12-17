@@ -18,6 +18,37 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class AtomicLivePreviewControllerTest {
     @Test
+    fun `release from loading callback must not start playback after detach`() {
+        val playback = FakePlayback()
+        lateinit var controller: AtomicLivePreviewController
+        controller = AtomicLivePreviewController("live-1", playback, onStateChanged = { state ->
+            if (state == LivePreviewState.LOADING) controller.release()
+        })
+        controller.setActive(true)
+        controller.setLifecycleStarted(true)
+        assertEquals(0, playback.startCount)
+    }
+
+    @Test
+    fun `stopping prior preview can cancel the new preview before loading`() {
+        val playback = FakePlayback()
+        val previous = AtomicLivePreviewController("previous", FakePlayback(), onStateChanged = { state ->
+            if (state == LivePreviewState.COVER) AtomicLivePreviewRuntime.stopActivePreview()
+        })
+        val next = AtomicLivePreviewController("next", playback, onStateChanged = {})
+        try {
+            previous.setActive(true)
+            previous.setLifecycleStarted(true)
+            next.setActive(true)
+            next.setLifecycleStarted(true)
+            assertEquals(0, playback.startCount)
+        } finally {
+            previous.release()
+            next.release()
+        }
+    }
+
+    @Test
     fun `background awaited stop detaches before the next sdk operation`() {
         val mainScheduler = TestCoroutineScheduler()
         Dispatchers.setMain(StandardTestDispatcher(mainScheduler))

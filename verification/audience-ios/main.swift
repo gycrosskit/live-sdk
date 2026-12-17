@@ -5,12 +5,15 @@ class LegacyObserver: GycAudiencePlayerObserver {
     var lists: [[String]] = []
     var listCounts: [Int32] = []
     var members = 0
-    func onJoinSucceeded() {}
+    var joined: (() -> Void)?
+    var events: [String] = []
+    func onJoinSucceeded() { events.append("joined"); joined?() }
+    func onPlaybackError(code: Int32) { events.append("error \(code)") }
     func onLiveInfo(roomId: String, liveName: String, notice: String, ownerId: String, ownerName: String, ownerAvatarUrl: String) {}
-    func onJoinFailed(code: Int32, message: String) {}
+    func onJoinFailed(code: Int32, message: String) { events.append("join failed \(code)") }
     func onLiveEnded() {}
     func onKickedOut() {}
-    func onInteractionReady() {}
+    func onInteractionReady() { events.append("ready") }
     func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String, senderName: String, senderAvatarUrl: String, content: String) {}
     func onLikesReceived(count: Int32) {}
     func onAudienceChanged(userIds: [String], userNames: [String], userAvatarUrls: [String], count: Int32) {
@@ -152,10 +155,8 @@ print("Audience legacy, one-shot query, count-only, stale result, error and rebi
 
 MainActor.assumeIsolated {
     var operations: [String] = []
-    var leaveReplies: [LiveAudienceRoomTransition.Completion] = []
-    let transition = LiveAudienceRoomTransition { reply in
-        operations.append("leave")
-        leaveReplies.append(reply)
+    let transition = LiveAudienceRoomTransition {
+        operations.append("stop and leave")
     }
     @MainActor func request(_ generation: Int) {
         transition.join(generation: generation, start: { operations.append("join \(generation)") },
@@ -163,112 +164,159 @@ MainActor.assumeIsolated {
     }
 
     request(1)
-    transition.release { _, _ in operations.append("first release") }
+    transition.release { operations.append("first release") }
     request(2)
-    transition.waitForRelease { _, _ in operations.append("duplicate release") }
+    transition.waitForRelease { operations.append("duplicate release") }
     assert(operations == ["join 1"], "Wait for the old in-flight join before leaving")
     assert(!transition.finishJoin(1), "An old join reply must not notify the replacement")
-    assert(operations == ["join 1", "leave"], "Do not join the replacement until leave completes")
-    leaveReplies.removeFirst()(nil, nil)
-    assert(operations == ["join 1", "leave", "first release", "duplicate release", "join 2"])
+    assert(operations == ["join 1", "stop and leave", "first release", "duplicate release", "join 2"])
     assert(!transition.finishJoin(1) && transition.finishJoin(2))
-
+    transition.release { operations.append("released 2") }
+    assert(operations.suffix(2) == ["stop and leave", "released 2"])
     transition.release()
+    assert(operations.last == "released 2", "Do not stop an already released player")
+
     request(3)
     request(4)
-    assert(operations.last == "leave")
-    leaveReplies.removeFirst()(nil, nil)
-    assert(!operations.contains("join 3") && operations.last == "join 4")
-    assert(transition.finishJoin(4))
-
-    var releaseErrors: [Int] = []
-    transition.release { code, _ in releaseErrors.append(code ?? 0) }
-    transition.waitForRelease { code, _ in releaseErrors.append(code ?? 0) }
     request(5)
-    let failedLeave = leaveReplies.removeFirst()
-    failedLeave(-42, "Leave failed")
-    assert(releaseErrors == [-42, -42], "Every old release receives the real leave error")
-    assert(operations.last == "join 5" && !operations.contains("join 5 failed -42"),
-           "A failed old leave must not fail or reauthenticate the new room")
-    failedLeave(nil, nil)
-    assert(transition.owns(5), "A duplicate old leave reply cannot finish the new join")
+    assert(!transition.finishJoin(3))
+    assert(!operations.contains("join 4") && operations.last == "join 5")
+    assert(!transition.finishJoin(3) && transition.owns(5))
     request(6)
-    let beforeOldJoin = operations.count
-    assert(!transition.finishJoin(4) && operations.count == beforeOldJoin,
-           "An old join callback must not trigger another global leave")
+    transition.release { operations.append("cancel replacement") }
     assert(!transition.finishJoin(5))
-    assert(operations.last == "leave")
-    leaveReplies.removeFirst()(nil, nil)
-    assert(operations.last == "join 6" && transition.finishJoin(6))
+    assert(operations.last == "cancel replacement" && !operations.contains("join 6"))
 
-    transition.release()
-    request(7)
-    transition.release { _, _ in operations.append("cancel replacement") }
-    leaveReplies.removeFirst()(nil, nil)
-    assert(operations.last == "cancel replacement" && !operations.contains("join 7"))
+    var order: [String] = []
+    var duringLeave: (() -> Void)?
+    let reentrant = LiveAudienceRoomTransition {
+        order.append("stop")
+        duringLeave?()
+        order.append("leave returned")
+    }
+    reentrant.join(generation: 6, start: {}, fail: { _, _ in assertionFailure() })
+    assert(reentrant.finishJoin(6))
+    duringLeave = {
+        reentrant.join(generation: 7, start: { order.append("join 7") }, fail: { _, _ in assertionFailure() })
+    }
+    reentrant.release { order.append("released") }
+    duringLeave = nil
+    assert(order == ["stop", "leave returned", "released", "join 7"],
+           "A reentrant join must wait until the old player has returned from leaveChannel")
+    assert(reentrant.finishJoin(7))
+    reentrant.release()
 
-    var slowLeave: LiveAudienceRoomTransition.Completion?
     var timeoutErrors: [Int] = []
     var started: [Int] = []
     var leaveCalls = 0
-    let slow = LiveAudienceRoomTransition(joinTimeout: 1_000_000, leaveTimeout: 1_000_000_000) {
-        leaveCalls += 1
-        slowLeave = $0
-    }
-    @MainActor func requestSlow(_ generation: Int) {
-        slow.join(generation: generation, start: { started.append(generation) },
-            fail: { code, _ in timeoutErrors.append(code) })
-    }
-    requestSlow(8)
-    requestSlow(9)
+    let slow = LiveAudienceRoomTransition(joinTimeout: 1_000_000) { leaveCalls += 1 }
+    slow.join(generation: 8, start: { started.append(8) },
+              fail: { code, _ in timeoutErrors.append(code) })
     drain()
-    assert(timeoutErrors == [-20_002] && started == [8] && leaveCalls == 1,
-           "Join timeout attempts one bounded cleanup before the pending next room")
-    assert(!slow.finishJoin(8) && leaveCalls == 1, "Late old join must not repeat global leave")
-    slowLeave?(-43, "cleanup failed")
-    assert(started == [8, 9] && slow.finishJoin(9), "Cleanup failure cannot fail the waiting room")
-    slow.resetAfterLogout()
+    assert(timeoutErrors == [-20_002] && started == [8] && leaveCalls == 1)
+    slow.join(generation: 9, start: { started.append(9) }, fail: { _, _ in assertionFailure() })
+    assert(!slow.finishJoin(8) && leaveCalls == 1, "Late old join must not stop the new player")
+    assert(started == [8, 9] && slow.finishJoin(9))
+    slow.release()
 
-    var abandonedStarts: [Int] = []
-    var abandonedRelease: Int?
-    var abandonedLeaveCalls = 0
-    let abandoned = LiveAudienceRoomTransition(joinTimeout: 1_000_000, leaveTimeout: 1_000_000) { _ in
-        abandonedLeaveCalls += 1
-    }
-    abandoned.join(generation: 20, start: { abandonedStarts.append(20) }, fail: { _, _ in })
-    abandoned.release { code, _ in abandonedRelease = code }
+    slow.join(generation: 10, start: { started.append(10) }, fail: { _, _ in assertionFailure() })
+    var abandonedReleases = 0
+    slow.release { abandonedReleases += 1 }
+    assert(abandonedReleases == 0)
     drain()
-    assert(abandonedRelease == -1 && abandonedLeaveCalls == 1)
-    abandoned.join(generation: 21, start: { abandonedStarts.append(21) }, fail: { _, _ in })
-    assert(abandonedStarts == [20, 21] && abandoned.finishJoin(21),
-           "Missing join and leave receipts must recover without account logout")
-    assert(!abandoned.finishJoin(20) && abandonedLeaveCalls == 1)
-    abandoned.resetAfterLogout()
+    assert(abandonedReleases == 1 && leaveCalls == 3 && !slow.finishJoin(10),
+           "Abandoned join must complete local release even without a reply")
 
-    var lostReplies: [LiveAudienceRoomTransition.Completion] = []
-    var lostReleases: [Int] = []
-    var recovered: [Int] = []
-    let lost = LiveAudienceRoomTransition(joinTimeout: 1_000_000_000, leaveTimeout: 1_000_000) {
-        lostReplies.append($0)
-    }
-    @MainActor func requestLost(_ generation: Int) {
-        lost.join(generation: generation, start: { recovered.append(generation) },
-            fail: { _, _ in assertionFailure("A previous leave timeout must not fail this room") })
-    }
-    requestLost(10)
-    assert(lost.finishJoin(10))
-    lost.release { code, _ in lostReleases.append(code ?? 0) }
-    requestLost(11)
-    drain()
-    assert(lostReleases == [-1] && recovered == [10, 11], "Lost leave receipt must not permanently block the next room")
-    lostReplies.removeFirst()(nil, nil)
-    assert(lost.finishJoin(11), "A late leave receipt cannot settle the replacement join")
-    lost.release()
-    requestLost(12)
-    lost.resetAfterLogout()
-    requestLost(13)
-    lostReplies.removeFirst()(nil, nil)
-    assert(recovered == [10, 11, 13] && lost.finishJoin(13), "Trusted logout fences pending requests and late leaves")
-    lost.resetAfterLogout()
+    request(11)
+    transition.release { operations.append("logout release") }
+    request(12)
+    transition.resetAfterLogout()
+    assert(operations.last == "logout release")
+    request(13)
+    assert(!transition.finishJoin(11) && operations.last == "join 13" &&
+           !operations.contains("join 12") && transition.finishJoin(13),
+           "Trusted logout fences pending requests and late joins")
+    transition.release()
 }
-print("Native audience normal release, leave error isolation, bounded timeout, late reply and logout contracts: PASS")
+print("Native audience release ordering, join timeout, replacement, late replies and logout: PASS")
+
+MainActor.assumeIsolated {
+    var received = [String]()
+    var subscription: LivePlayerEvents? = LivePlayerEvents(liveID: "a") { _ in received.append("old") }
+    let previous = EngineBridge.handlers.values.first!
+    previous("a", #"{"type":"onLiveEnded"}"#)
+    subscription = nil
+    assert(EngineBridge.handlers.isEmpty)
+    subscription = LivePlayerEvents(liveID: "b") { event in
+        switch event {
+        case .ended: received.append("ended")
+        case .kicked: received.append("kicked")
+        case .failed(let code, _): received.append("failed-\(code)")
+        }
+    }
+    let current = EngineBridge.handlers.values.first!
+    for id in ["a", "", "b"] {
+        current(id, #"{"type":"onLiveEnded"}"#)
+        current(id, #"{"type":"onKickedOut"}"#)
+        current(id, #"{"type":"onPlayerError","code":123}"#)
+    }
+    previous("a", #"{"type":"onKickedOut"}"#)
+    current("b", "malformed")
+    withExtendedLifetime(subscription) { drain() }
+    assert(received == ["ended", "kicked", "failed-123"])
+    subscription = nil
+    assert(EngineBridge.handlers.isEmpty)
+    print("Player events: room filter, release and queued events passed")
+}
+
+final class LiveImListener {}
+extension GycLiveClient {
+    func releasePictureInPicture(notify: Bool) {}
+}
+final class ReleaseCallback: GycLiveOperationCallback {
+    var completed = false
+    func onSuccess() { completed = true }
+    func onFailure(code: Int32, message: String) { assertionFailure(message) }
+}
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared
+    let abandoned = LegacyObserver(), callback = ReleaseCallback()
+    let old = client.makeAudienceView(liveId: "late", observer: abandoned)
+    // 模拟 KMP 进房中退出，回执交给 session.joined() 后同步发起原生释放。
+    abandoned.joined = { client.releaseAudienceView(view: old, callback: callback) }
+    AtomicPlayer.pendingJoin?(.success(()))
+    drain()
+    assert(callback.completed && abandoned.events == ["joined"], "Abandoned room bound interactions")
+    assert(AtomicPlayer.operations == ["join late", "stop", "leave"], "Abandoned room started playback")
+    assert(LiveAudienceStore.stores["late"] == nil)
+
+    let observer = LegacyObserver()
+    let view = client.makeAudienceView(liveId: "current", observer: observer)
+    let event = EngineBridge.handlers.values.first!
+    let failure = #"{"type":"onPlayerError","code":-43,"message":"private"}"#
+    event("current", failure)
+    drain()
+    assert(observer.events.isEmpty, "Unjoined room received a playback error")
+    AtomicPlayer.pendingJoin?(.success(()))
+    drain()
+    assert(AtomicPlayer.operations.suffix(3) == ["join current", "volume 100", "play livekit://liveid=current"])
+    event("other", failure)
+    event("current", failure)
+    drain()
+    assert(observer.events == ["joined", "ready", "error -43"])
+    event("current", failure)
+    client.releaseAudienceView(view: view, callback: ReleaseCallback())
+    drain()
+    assert(observer.events == ["joined", "ready", "error -43"], "Queued error escaped release")
+
+    let rejected = LegacyObserver()
+    let rejectedView = client.makeAudienceView(liveId: "rejected", observer: rejected)
+    let rejectedEvent = EngineBridge.handlers.values.first!
+    AtomicPlayer.pendingJoin?(.failure(ErrorInfo(code: -3, message: "rejected")))
+    drain()
+    rejectedEvent("rejected", failure)
+    drain()
+    assert(rejected.events == ["join failed -3"], "Failed join also delivered a playback error")
+    client.releaseAudienceView(view: rejectedView, callback: ReleaseCallback())
+    print("Native client: no late start or store binding, current joined error delivery passed")
+}

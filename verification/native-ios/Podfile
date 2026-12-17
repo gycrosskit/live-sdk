@@ -9,10 +9,9 @@ target 'LiveNativeConsumer' do
   native_source = tag ? { :git => 'https://github.com/gycrosskit/live-sdk.git', :tag => tag } :
     { :path => File.expand_path('../..', __dir__) }
   pod 'GycLiveNative', **native_source
-  pod 'AtomicXCore', '4.3.9'
-  pod 'RTCRoomEngine/Professional', '4.3.9'
-  pod 'TXIMSDK_Plus_iOS_XCFramework', '9.1.7818'
-  pod 'TXLiteAVSDK_Professional', '13.5.21355'
+  atomic_spec = tag ? "https://raw.githubusercontent.com/gycrosskit/live-sdk/#{tag}/ios/AtomicXCore.podspec.json" :
+    File.expand_path('../../ios/AtomicXCore.podspec.json', __dir__)
+  pod 'AtomicXCore', :podspec => atomic_spec
 end
 
 post_install do |installer|

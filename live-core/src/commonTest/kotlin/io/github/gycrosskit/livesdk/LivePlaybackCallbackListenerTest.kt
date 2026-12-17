@@ -5,6 +5,22 @@ import kotlin.test.assertEquals
 
 class LivePlaybackCallbackListenerTest {
     @Test
+    fun playbackErrorUsesLatestObserverAndDoesNotEndTheRoom() {
+        val errors = mutableListOf<Int>()
+        var callbacks = LivePlaybackCallbacks()
+        val listener: AtomicPlaybackErrorObserver = LivePlaybackCallbackListener { callbacks }
+        listener.onPlaybackError(1)
+        callbacks = LivePlaybackCallbacks(
+            onJoinFailed = { _, _ -> error("Unexpected join failure") },
+            onLiveEnded = { error("Unexpected live end") },
+        ).apply { onPlaybackError = { errors += it } }
+        listener.onPlaybackError(-7)
+        callbacks = LivePlaybackCallbacks()
+        listener.onPlaybackError(2)
+        assertEquals(listOf(-7), errors)
+    }
+
+    @Test
     fun `listener resolves latest callback instance for every event`() {
         val events = mutableListOf<String>()
         var callbacks = LivePlaybackCallbacks(onJoinStarted = { events += "old" })

@@ -68,7 +68,7 @@ private fun JSONObject.toLiveAudienceUser() =
 /** 返回是否识别该播放事件；技术播放错误独立交付，不替宿主终止房间。回调异常直接传递给调用方。 */
 fun JSONObject.dispatchLivePlaybackEvent(
     callbacks: LivePlaybackCallbacks,
-    onPlaybackError: (Int, String) -> Unit = { _, _ -> },
+    onPlaybackError: (Int, String) -> Unit = { code, _ -> callbacks.onPlaybackError(code) },
 ): Boolean {
     when (optString("type")) {
         "diagnostic" -> toLiveDiagnosticOrNull()?.let { event -> runCatching { callbacks.diagnosticObserver?.onLiveDiagnostic(event) } }

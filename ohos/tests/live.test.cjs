@@ -183,7 +183,15 @@ test('preview is muted and never joins the complete live room; stop clears the s
   assert.equal(f.calls.some(c => c[0] === 'play' && c[1] === 'livekit://liveid=room-A'), true);
   session.player.state.playbackStatus = 2; [...f.timers.values()][0]();
   assert.equal(events.at(-1).state, 'PLAYING');
+  assert.equal(f.playerEvents.size, 0);
+  const listener = session.player.listener;
+  listener.playerError(-1001, 'preview failed');
+  assert.deepEqual({ ...events.at(-1) }, { type: 'previewState', state: 'FAILED', code: -1001, message: 'preview failed', generation: 1 });
   await f.client.leave(session); assert.equal(f.timers.size, 0);
+  assert.equal(session.player.listener, null);
+  const count = events.length;
+  listener.playerError(-1002, 'late');
+  assert.equal(events.length, count);
   assert.equal(f.calls.some(c => c[0] === 'leave'), false);
 });
 
@@ -431,6 +439,8 @@ test('full watch uses one AtomicPlayer channel with sound and the same view, wit
   const events = []; const session = new f.Session('A', 1, false, e => events.push(e));
   await f.client.enter(session); session.observe();
   assert.equal(session.player.volume, 100); assert.equal(session.player.view, session.view);
+  assert.equal(session.player.listener, null);
+  assert.equal(f.playerEvents.size, 1);
   assert.deepEqual(f.calls.filter(c => ['join', 'fetchInfo', 'play'].includes(c[0])), [['join', 'A'], ['fetchInfo', 'A'], ['play', 'livekit://liveid=A']]);
   f.playerEvent('A', { type: 'onPlayerError', code: -1001, message: 'play failed' });
   f.playerEvent('A', { type: 'onLiveEnded' }); f.playerEvent('A', { type: 'onKickedOut', message: 'kicked' });

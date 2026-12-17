@@ -73,3 +73,57 @@ public final class LiveAudienceStore {
         fetchReplies.removeFirst()(result)
     }
 }
+
+public struct SubscriptionToken { let id = UUID() }
+public enum EngineBridge {
+    public static var handlers = [UUID: (String, String) -> Void]()
+    public static func subscribe(event: String, handler: @escaping (String, String) -> Void) -> SubscriptionToken {
+        precondition(event == "AtomicPlayer.event")
+        let token = SubscriptionToken()
+        handlers[token.id] = handler
+        return token
+    }
+    public static func unsubscribe(_ token: SubscriptionToken) {
+        handlers[token.id] = nil
+    }
+}
+
+import UIKit
+
+public final class AtomicLiveView: UIView {
+    public enum ViewType { case playView }
+    public enum Color { case black }
+    public var backgroundColor: Color?
+    public var isUserInteractionEnabled = true
+    public var clipsToBounds = false
+    public init(viewType: ViewType) { super.init() }
+}
+public enum PlayerPlaybackStatus { case IDLE, LOADING, PLAYING }
+public struct PlayerState { public var playbackStatus = PlayerPlaybackStatus.IDLE }
+public final class AtomicPlayer {
+    public static var pendingJoin: CompletionClosure?
+    public static var operations: [String] = []
+    public let state = StoreState(PlayerState())
+    public init() {}
+    public func setView(_ view: AtomicLiveView) {}
+    public func joinChannel(liveID: String, completion: CompletionClosure?) {
+        Self.operations.append("join \(liveID)")
+        Self.pendingJoin = completion
+    }
+    public func setVolume(_ volume: Int) { Self.operations.append("volume \(volume)") }
+    public func startPlay(url: String) { Self.operations.append("play \(url)") }
+    public func stopPlay() { Self.operations.append("stop") }
+    public func leaveChannel() { Self.operations.append("leave") }
+}
+public struct LiveInfo {
+    public let liveID: String
+    public let liveOwner = LiveUserInfo("owner")
+    public let liveName = "name"
+    public let notice = "notice"
+}
+public final class LiveListStore {
+    public static let shared = LiveListStore()
+    public func fetchLiveInfo(liveID: String, completion: (Result<LiveInfo, ErrorInfo>) -> Void) {
+        completion(.success(LiveInfo(liveID: liveID)))
+    }
+}

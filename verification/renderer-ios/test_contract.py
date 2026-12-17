@@ -72,12 +72,22 @@ def verify_lock(text):
     assert ":tag: 2.29.1" in text, "Missing immutable renderer tag"
 
 
+def verify_atomic_source(lock, tag):
+    installed = lock.parent / "Pods/Local Podspecs/AtomicXCore.podspec.json"
+    expected = ROOT / "ios/AtomicXCore.podspec.json"
+    assert json.loads(installed.read_text()) == json.loads(expected.read_text()), "AtomicXCore spec drift"
+    if tag:
+        url = f"https://raw.githubusercontent.com/gycrosskit/live-sdk/{tag}/ios/AtomicXCore.podspec.json"
+        assert f"  AtomicXCore:\n    :podspec: {url}\n" in lock.read_text(), "Wrong AtomicXCore Native tag"
+
+
 def verify_core_lock(text):
     pods = text.split("PODS:\n", 1)[1].split("\n\n", 1)[0]
     assert "GycLiveNative/Core (" in pods, "Default consumer lost Core"
     assert "GycLiveNative/Renderer" not in pods and "OpenKuiklyIOSRender" not in pods
-    for sdk in ("AtomicXCore (4.3.9)", "RTCRoomEngine/Professional (4.3.9)", "TXIMSDK_Plus_iOS_XCFramework (9.1.7818)",
-                "TXLiteAVSDK_Professional (13.5.21355)"):
+    assert "RTCRoomEngine" not in pods, "AtomicXCore 5.4 includes its own engine"
+    for sdk in ("AtomicXCore (5.4.1)", "TXIMSDK_Plus_iOS_XCFramework (9.1.7834)",
+                "TXLiteAVSDK_Professional (13.6.21648)"):
         assert sdk in pods, sdk
 
 
@@ -93,10 +103,11 @@ class RendererContractTest(unittest.TestCase):
                 verify_lock(invalid)
 
     def test_default_core_lock_keeps_sdk_without_renderer(self):
-        valid = "PODS:\n  - GycLiveNative/Core (1.1.10)\n  - AtomicXCore (4.3.9)\n  - RTCRoomEngine/Professional (4.3.9)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7818)\n  - TXLiteAVSDK_Professional (13.5.21355)\n"
+        valid = "PODS:\n  - GycLiveNative/Core (2.0.0)\n  - AtomicXCore (5.4.1)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7834)\n  - TXLiteAVSDK_Professional (13.6.21648)\n"
         verify_core_lock(valid)
         for invalid in (valid.replace("/Core", "/Renderer"), valid + "  - OpenKuiklyIOSRender (2.29.1)\n",
-                        valid.replace("9.1.7818", "9.1.0"), valid.replace("4.3.9", "5.3.6")):
+                        valid.replace("9.1.7834", "9.1.0"), valid.replace("5.4.1", "5.3.6"),
+                        valid + "  - RTCRoomEngine/Professional (4.3.9)\n"):
             with self.assertRaises(AssertionError):
                 verify_core_lock(invalid)
 
@@ -187,11 +198,34 @@ raise 'Invalid deployment normalization' unless configs.map { |c| c.build_settin
         renderer = spec.split("s.subspec 'Renderer' do |renderer|", 1)[1].split("\n  end", 1)[0]
         self.assertIn("ios/Sources/GycLiveNative/*.swift", core)
         self.assertEqual(re.findall(r"core.dependency '([^']+)', '([^']+)'", core), [
-            ("AtomicXCore", "4.3.9"), ("RTCRoomEngine/Professional", "4.3.9"), ("TXIMSDK_Plus_iOS_XCFramework", "9.1.7818"),
-            ("TXLiteAVSDK_Professional", "13.5.21355")])
+            ("AtomicXCore", "5.4.1"), ("TXIMSDK_Plus_iOS_XCFramework", "9.1.7834"),
+            ("TXLiteAVSDK_Professional", "13.6.21648")])
         self.assertEqual(re.findall(r"(?:s|renderer).dependency '([^']+)'", spec), ["OpenKuiklyIOSRender"])
         self.assertIn("renderer.dependency 'OpenKuiklyIOSRender', '>= 2.29.1', '< 3.0'", renderer)
         self.assertIn("ios/Sources/GycLiveRenderer/*.swift", renderer)
+
+    def test_atomic_spec_is_bound_to_core_and_tencent_download(self):
+        spec = json.loads((ROOT / "ios/AtomicXCore.podspec.json").read_text())
+        self.assertEqual(spec["name"], "AtomicXCore")
+        self.assertIn(f"core.dependency 'AtomicXCore', '{spec['version']}'",
+                      (ROOT / "GycLiveNative.podspec").read_text())
+        self.assertTrue(spec["source"]["http"].startswith("https://liteav.sdk.qcloud.com/"))
+        self.assertRegex(spec["source"]["sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual(set(spec["dependencies"]), {"TXIMSDK_Plus_iOS_XCFramework", "TXLiteAVSDK_Professional"})
+
+    def test_atomic_source_rejects_another_release_or_modified_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lock = Path(folder) / "Podfile.lock"
+            installed = lock.parent / "Pods/Local Podspecs/AtomicXCore.podspec.json"
+            installed.parent.mkdir(parents=True)
+            installed.write_bytes((ROOT / "ios/AtomicXCore.podspec.json").read_bytes())
+            lock.write_text("  AtomicXCore:\n    :podspec: https://raw.githubusercontent.com/gycrosskit/live-sdk/native-2.0.0/ios/AtomicXCore.podspec.json\n")
+            verify_atomic_source(lock, "native-2.0.0")
+            with self.assertRaisesRegex(AssertionError, "Native tag"):
+                verify_atomic_source(lock, "native-2.0.1")
+            installed.write_text("{}")
+            with self.assertRaisesRegex(AssertionError, "spec drift"):
+                verify_atomic_source(lock, None)
 
     def test_native_renderer_does_not_import_kotlin_or_host(self):
         source = (ROOT / "ios/Sources/GycLiveRenderer/GycLiveRendererView.swift").read_text()
@@ -211,6 +245,7 @@ if __name__ == "__main__":
         verify_remote_checkout(Path(sys.argv[2]), product)
     if len(sys.argv) == 3 and sys.argv[1] == "--core-lock":
         verify_core_lock(Path(sys.argv[2]).read_text())
+        verify_atomic_source(Path(sys.argv[2]), os.environ.get("LIVE_NATIVE_TAG"))
         print("Default Pod lock: Core SDK dependencies retained, no Renderer")
     elif len(sys.argv) == 3 and sys.argv[1] == "--lock":
         verify_lock(Path(sys.argv[2]).read_text())
