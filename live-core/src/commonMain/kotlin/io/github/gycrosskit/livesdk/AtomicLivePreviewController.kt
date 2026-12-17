@@ -156,13 +156,13 @@ class AtomicLivePreviewController(
 
     private fun startPlayback() {
         if (previewing || released) return
-        AtomicLivePreviewSessionCoordinator.activate(
-            controller = this,
-            stop = ::stopBeforeFullSession,
-        )
         previewing = true
         val callbackGeneration = ++generation
+        // 停止前一条预览和通知 LOADING 都可能同步触发释放或转入完整观看。
+        AtomicLivePreviewSessionCoordinator.activate(this)
+        if (!accepts(callbackGeneration)) return
         publish(LivePreviewState.LOADING)
+        if (!accepts(callbackGeneration)) return
         try {
             playback.start(
                 liveId,
@@ -227,32 +227,28 @@ class AtomicLivePreviewController(
 /**
  * 进程内唯一活动列表预览的所有权。
  *
- * shared 正常只组合一个 renderer；这里再在 SDK 边界保证完整直播间能在 joinLive 前同步停止旧预览，避免
+ * shared 正常只组合一个 renderer；这里再在 SDK 边界保证完整直播间能在进房前同步停止旧预览，避免
  * Activity 生命周期回调晚到时对新播放产生竞态。
  */
 internal object AtomicLivePreviewSessionCoordinator {
     private var activeController: AtomicLivePreviewController? = null
-    private var activeStop: (() -> Unit)? = null
 
-    fun activate(controller: AtomicLivePreviewController, stop: () -> Unit) {
+    fun activate(controller: AtomicLivePreviewController) {
         if (activeController === controller) return
-        val previousStop = activeStop
+        val previous = activeController
         activeController = controller
-        activeStop = stop
-        previousStop?.invoke()
+        previous?.stopBeforeFullSession()
     }
 
     fun deactivate(controller: AtomicLivePreviewController) {
         if (activeController !== controller) return
         activeController = null
-        activeStop = null
     }
 
     fun stopActivePreview() {
-        val stop = activeStop
+        val previous = activeController
         activeController = null
-        activeStop = null
-        stop?.invoke()
+        previous?.stopBeforeFullSession()
     }
 }
 

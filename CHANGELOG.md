@@ -1,12 +1,24 @@
 # 更新记录
 
-## 1.1.10（Maven / iOS Git Pod / OHPM，发布候选）
+## 2.0.0（Maven / iOS Git Pod / OHPM，发布候选）
+
+从 1.x 升级时，按[接入指南](docs/接入指南.md#ios-renderer-接入)同步原生标签和 AtomicXCore 安装来源，移除宿主对旧版腾讯依赖的固定声明。
+
+- Android、iOS 完整观看与静音预览迁至 AtomicPlayer。正式观看在 joinChannel 成功后拉流，按房间隔离终态。leaveChannel 无完成回调，仅确认本地清理。鸿蒙原生包同步升级到 `@gycrosskit/live-native@2.0.0`，沿用原有 AtomicPlayer 接线和腾讯 SDK 版本。
+- 组件 Native 标签提供 AtomicXCore 的安装描述，Core 锁定 IM 与 LiteAV。宿主只需维护组件版本并更新依赖锁。
+- 修复预览在停止旧会话或通知加载时被同步取消后仍会启动的问题。iOS 的观察者重入不再延长旧播放器生命周期。
+- 公共观看会话用现有状态判断关播时机与释放结果。进房超时通知期间的迟到回执只触发清理，同步离房后抛出的异常不会再次释放。
+- iOS 画中画按 SDK 返回码及响应中的数字结果判断准备是否成功，避免把 `errorCode` 等字段名误当成失败。
+- Android 预览与正式观看串行复用一个渲染视图，按房间过滤预览状态。iOS 在进房回调后重新核对会话归属，已退出的房间不再启动播放或绑定互动。
+- Android、iOS 可通过 `playbackError` 上报观看中的播放错误码。iOS 自定义宿主桥需转发该回调。鸿蒙预览启动被拒绝时清理本次预览并通知失败。
+
+## 1.1.10（Maven / iOS Git Pod / OHPM）
 
 - 新增独立可选的直播诊断观察接口；Kuikly 通过 `diagnosticProtocol=diagnostic-v1` 启用，旧构造、业务回调和默认事件协议保留。
 - 记录 Android 实际 View attach、iOS UIKit mount 及鸿蒙混流输出绑定的实例与代次。当前三端观看路径均缺少可归属输出的首帧来源，明确报告 `FIRST_FRAME/UNAVAILABLE`。
 - 弹幕新增随机操作号关联，真实 SDK 回执保留发送时代次和数字码；不透传消息、账号、凭据或厂商文本。原 Bool/message 回执不变。
 - 鸿蒙使用 Promise 拒绝透传 SDK 原始失败值，避免任意类型 `throw` 被 ArkTS 编译器拒绝；保留 null/undefined 拒绝行为。
-- 复用三端已有唯一 IM listener 观察真实连接回调；iOS 提供独立可选桥协议，由宿主 adapter 显式转发。保持播放器、关注快照、账号所有权与释放策略。
+- 复用三端已有唯一 IM listener 观察真实连接回调；iOS 提供独立可选桥协议，由宿主 adapter 显式转发。保留关注快照和账号所有权。
 - 新增诊断模型、Kuikly 解码、Android IM、Swift listener 与鸿蒙回归；发布制品、远程消费和真机业务分别验收。
 
 ## 1.1.9（Maven / iOS Git Pod / OHPM）

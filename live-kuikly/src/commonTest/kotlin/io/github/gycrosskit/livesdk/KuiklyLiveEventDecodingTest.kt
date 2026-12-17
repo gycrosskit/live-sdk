@@ -99,6 +99,21 @@ class KuiklyLiveEventDecodingTest {
     }
 
     @Test
+    fun nativePlaybackErrorReachesExactlyOneReceiver() {
+        val calls = mutableListOf<String>()
+        val callbacks = LivePlaybackCallbacks().apply { onPlaybackError = { calls += "default:$it" } }
+        val encoded = kuiklyLiveCallbacks { fields ->
+            val event = kuiklyJsonObject(fields)
+            assertEquals("playbackError", event.optString("type"))
+            assertEquals("", event.optString("message"))
+            assertTrue(event.dispatchLivePlaybackEvent(callbacks))
+            assertTrue(event.dispatchLivePlaybackEvent(callbacks) { code, _ -> calls += "explicit:$code" })
+        }
+        LivePlaybackCallbackListener { encoded }.onPlaybackError(-18)
+        assertEquals(listOf("default:-18", "explicit:-18"), calls)
+    }
+
+    @Test
     fun unknownPreviewAndSnapshotEventsDoNotInvokePlaybackCallbacks() {
         val callbacks = LivePlaybackCallbacks(
             onJoinStarted = { error("Unexpected join start") },

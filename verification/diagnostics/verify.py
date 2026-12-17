@@ -32,7 +32,7 @@ runtime = [stdlib, annotations,
            artifact('org.jetbrains.kotlin', 'kotlin-test-junit', version),
            artifact('junit', 'junit', '4.13.2'), artifact('org.hamcrest', 'hamcrest-core', '1.3')]
 for group, name, release in [('com.tencent.kuikly-open', 'core-android', '2.29.1-2.0.21-ohos'),
-                             ('com.tencent.imsdk', 'imsdk-plus', '9.1.7818')]:
+                             ('com.tencent.imsdk', 'imsdk-plus', '9.1.7834')]:
     target = output / f'{name}.jar'
     with ZipFile(artifact(group, name, release, '.aar')) as archive:
         target.write_bytes(archive.read('classes.jar'))

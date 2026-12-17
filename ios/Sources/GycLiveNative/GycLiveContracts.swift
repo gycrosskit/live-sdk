@@ -41,7 +41,10 @@ public protocol GycAudienceCountObserver {
 public protocol GycAudiencePlayerObserver {
     /// SDK 已确认当前观看会话进房。
     func onJoinSucceeded()
-    /// 当前房间与主播信息，来自进房回执。
+    /// 已进房会话的播放错误，不能据此推断关播。
+    /// - Parameter code: SDK 错误码，不携带原始错误文案。
+    func onPlaybackError(code: Int32)
+    /// 进房成功后独立查询的房间与主播信息，查询失败不影响观看。
     /// - Parameter roomId: 腾讯直播间 ID。
     /// - Parameter liveName: 直播名称，可为空。
     /// - Parameter notice: 直播公告，可为空。
@@ -93,6 +96,11 @@ public protocol GycAudiencePlayerObserver {
     /// 会话关闭时清理 PiP 状态；实验接口准备成功不发布此事件。
     /// - Parameter enabled: 关闭会话为 false；系统启动/停止的实际状态由宿主生命周期同步到 Kotlin View。
     func onPictureInPictureChanged(enabled: Bool)
+}
+
+public extension GycAudiencePlayerObserver {
+    // 兼容未接入播放错误回传的宿主。
+    func onPlaybackError(code: Int32) {}
 }
 
 /// 当前唯一静音预览的 Main 状态事件。

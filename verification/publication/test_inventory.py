@@ -1,12 +1,31 @@
 """验证当前源码的完整发布集合；历史版本使用其不可变 Tag 中的脚本。"""
 from pathlib import Path
+import re
 import runpy
 import unittest
 
-inventory = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/maven-publications.py"))
+ROOT = Path(__file__).resolve().parents[2]
+inventory = runpy.run_path(str(ROOT / "scripts/maven-publications.py"))
 
 
 class PublicationInventoryTest(unittest.TestCase):
+    def test_live_versions_match_across_maven_pod_and_har(self):
+        def version(path, pattern):
+            matches = re.findall(pattern, (ROOT / path).read_text(), re.MULTILINE)
+            self.assertEqual(len(matches), 1, path)
+            return matches[0]
+
+        maven = version("build.gradle.kts", r'^version\s*=.*\.orElse\("([^"]+)"\)')
+        pod = version("GycLiveNative.podspec", r"^\s*s\.version\s*=\s*'([^']+)'")
+        har = version("ohos/live-native/oh-package.json5", r'^\s*"version"\s*:\s*"([^"]+)"')
+        app = version("ohos/AppScope/app.json5", r'^\s*"versionName"\s*:\s*"([^"]+)"')
+        self.assertEqual(maven, pod)
+        self.assertEqual(maven, har)
+        self.assertEqual(har, app)
+        self.assertIn(f"## {har}", (ROOT / "ohos/live-native/CHANGELOG.md").read_text().splitlines())
+        self.assertIn(f"ohpm install @gycrosskit/live-native@{har}",
+                      (ROOT / "ohos/live-native/README.md").read_text().splitlines())
+
     def test_room_candidate_and_future_versions_include_jvm_and_all_native_targets(self):
         for version in ("1.1.3-rc.1", "1.1.3", "1.1.10", "1.2.0", "2.0.0"):
             with self.subTest(version=version):

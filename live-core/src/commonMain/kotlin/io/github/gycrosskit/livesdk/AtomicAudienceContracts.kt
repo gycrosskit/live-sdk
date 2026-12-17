@@ -1,8 +1,13 @@
 package io.github.gycrosskit.livesdk
 
+/** 可选的进房后播放错误通知。只传错误码，不触发关播或离房。 */
+interface AtomicPlaybackErrorObserver {
+    fun onPlaybackError(code: Int)
+}
+
 /** 两端 AtomicX 观看会话向业务层上报的稳定终态，不暴露厂商错误或 Store 类型。 */
 interface AtomicAudienceListener {
-    /** 已获得共享会话执行权，开始调用腾讯 joinLive。 */
+    /** 已获得共享会话执行权，开始加入腾讯直播频道。 */
     fun onJoinStarted()
 
     /** 腾讯确认进房成功，App 此后才可请求直播业务接口。 */

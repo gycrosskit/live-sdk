@@ -357,7 +357,7 @@ export class NativeLiveSession {
   private audienceChanges: LiveDataListener = new LiveDataListener(() => this.audience());
   private likeListener: LikeListener = new LikeListener();
   private audienceListener: LiveAudienceListener = new LiveAudienceListener();
-  private playerListener: PlayerListener = new PlayerListener();
+  private previewListener: PlayerListener | null = null;
   private playerEventToken: SubscriptionToken | null = null;
   private readonly diagnosticInstanceId: string;
   private diagnosticGeneration: number = 0;
@@ -380,10 +380,6 @@ export class NativeLiveSession {
     this.view = new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
     this.player.setView(this.view);
     this.player.setVolume(preview ? 0 : 100);
-    this.playerListener.playerError = (code, message) => this.event({
-      type: preview ? 'previewState' : 'playbackError', state: 'FAILED', code: code, message: message });
-    this.playerListener.liveEnded = () => this.onChannelEnded('ended');
-    this.playerListener.kickedOut = (_reason, message) => this.onChannelEnded('kickedOut', message);
     this.likeListener.onReceiveLikesMessage = (id, count) => { if (id === liveId) this.event({ type: 'likes', count: count }); };
     this.audienceListener.onOwnerJoined = (user) => this.memberChanged(user, true);
     this.audienceListener.onOwnerLeft = (user) => this.memberChanged(user, false);
@@ -421,14 +417,20 @@ export class NativeLiveSession {
     const token = this.playerEventToken;
     this.playerEventToken = null;
     if (token) EngineBridge.unsubscribe(token);
-    if (this.preview) this.player.removeListener(this.playerListener);
+    if (this.previewListener) this.player.removeListener(this.previewListener);
+    this.previewListener = null;
   }
 
   async open(): Promise<void> {
-    // 预览没有混流输出 hook，只确认已成功返回的 setView，不声称节点挂载或出画。
-    if (this.preview) this.outputBound();
     if (this.preview) {
-      this.player.addListener(this.playerListener);
+      // 预览没有混流输出 hook，只确认已成功返回的 setView，不声称节点挂载或出画。
+      this.outputBound();
+      const listener = new PlayerListener();
+      listener.playerError = (code, message) => this.event({ type: 'previewState', state: 'FAILED', code, message });
+      listener.liveEnded = () => this.onChannelEnded('ended');
+      listener.kickedOut = (_reason, message) => this.onChannelEnded('kickedOut', message);
+      this.previewListener = listener;
+      this.player.addListener(listener);
     } else {
       // PlayerListener 不带引擎房间 ID；正式观看按原始 ID 过滤旧房间终态。
       this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
