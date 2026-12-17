@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class KuiklyNativeLiveController(
     private val pagerId: String,
     private val likeReporter: LiveLikeReporter,
+    private val schedule: (String, (Boolean) -> Unit) -> Unit = { id, task -> KuiklyContextScheduler.runOnKuiklyThread(id, task) },
     private val call: (String, String, ((JSONObject) -> Unit)?) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -120,7 +121,12 @@ internal class KuiklyNativeLiveController(
                 preview = AtomicLivePreviewController(request.liveId, object : AtomicLivePreviewPlayback {
                     override fun start(liveId: String, callback: AtomicLivePreviewPlayback.Callback) {
                         previewCallback = callback
-                        native("sdkPreview", token, { put("liveId", liveId); put("diagnosticEnabled", request.diagnostics) })
+                        native("sdkPreview", token, { put("liveId", liveId); put("diagnosticEnabled", request.diagnostics) }) { result ->
+                            // 启动被拒绝时没有播放器事件。用本次回调校验播放代次，迟到的错误不能停止后续预览。
+                            if (!result.optBoolean("success")) {
+                                callback.onFailure(result.optInt("code", -1), result.optString("message"))
+                            }
+                        }
                     }
                     override fun stopAndDetach(liveId: String) {
                         previewCallback = null
@@ -266,7 +272,7 @@ internal class KuiklyNativeLiveController(
 
     private fun sendNative(method: String, payload: () -> String, callback: ((JSONObject) -> Unit)? = null) {
         // shortcut: Kuikly 2.28 的 Renderer scheduler 为 internal；升级时核对线程与取消语义。
-        KuiklyContextScheduler.runOnKuiklyThread(pagerId) { cancelled ->
+        schedule(pagerId) { cancelled ->
             if (cancelled) {
                 callback?.let { done -> CoroutineScope(Dispatchers.Main.immediate).launch { done(JSONObject().put("success", false).put("message", "Page released")) } }
             } else try {

@@ -24,6 +24,9 @@ class LivePlaybackCallbacks(
 ) {
     /** 可选受控诊断；保留旧构造器及其默认参数 ABI。 */
     var diagnosticObserver: LiveDiagnosticObserver? = null
+
+    /** 拉流错误独立于进房结果和房间终态，由宿主决定如何提示。 */
+    var onPlaybackError: (Int) -> Unit = {}
 }
 
 /**
@@ -35,7 +38,8 @@ class LivePlaybackCallbacks(
  */
 class LivePlaybackCallbackListener(
     private val callbacks: () -> LivePlaybackCallbacks,
-) : AtomicAudienceListener, LiveDiagnosticObserver {
+) : AtomicAudienceListener, AtomicPlaybackErrorObserver, LiveDiagnosticObserver {
+    override fun onPlaybackError(code: Int) = callbacks().onPlaybackError(code)
     override val liveDiagnosticsEnabled: Boolean get() = callbacks().diagnosticObserver?.liveDiagnosticsEnabled == true
     override fun onLiveDiagnostic(event: LiveDiagnosticEvent) { callbacks().diagnosticObserver?.onLiveDiagnostic(event) }
     override fun onJoinStarted() = callbacks().onJoinStarted()

@@ -1,3 +1,8 @@
+## 2.0.0
+
+- `@gycrosskit/live-native` 与 Maven 组件和 iOS Git Pod 统一为 `2.0.0`。鸿蒙宿主同步升级 HAR 和 Kotlin 依赖。
+- 继续使用 AtomicPlayer 进行完整观看和静音预览。原生接口、腾讯 SDK 依赖与最低 API 14 保持不变。
+
 ## 1.1.10
 
 - 新增默认关闭的 `diagnostic-v1` 观察，记录真实混流输出绑定及代次；预览仅确认 SDK `setView`，首帧明确为 `UNAVAILABLE`。

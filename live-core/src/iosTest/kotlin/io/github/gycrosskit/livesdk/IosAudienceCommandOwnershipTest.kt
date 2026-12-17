@@ -7,6 +7,49 @@ import platform.UIKit.UIView
 import kotlin.test.*
 
 class IosAudienceCommandOwnershipTest {
+    @Test fun lateJoinReleasesSynchronouslyAndOnlyCurrentPlaybackReportsErrors() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val bridge = RecordingAudienceBridge()
+        val errors = mutableListOf<Int>()
+        var joins = 0
+        val callbacks = LivePlaybackCallbacks(onJoinSucceeded = { joins++ }).apply {
+            onPlaybackError = { errors += it }
+        }
+        val listener = LivePlaybackCallbackListener { callbacks }
+        val first = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None)
+        first.mount(UIView())
+        val oldObserver = bridge.observers.getValue("A")
+        val second = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None)
+        second.mount(UIView())
+        try {
+            first.release()
+            assertFalse(bridge.isLeaving)
+            oldObserver.onJoinSucceeded()
+            assertTrue(bridge.isLeaving, "Swift must see release before onJoinSucceeded returns")
+            assertEquals(0, joins)
+            assertEquals(listOf("A"), bridge.created)
+            bridge.completeLeave()
+            assertEquals(listOf("A", "A"), bridge.created)
+
+            val current = bridge.observers.getValue("A")
+            val playback = current as AtomicPlaybackErrorObserver
+            playback.onPlaybackError(-1)
+            current.onJoinSucceeded()
+            (oldObserver as AtomicPlaybackErrorObserver).onPlaybackError(-2)
+            playback.onPlaybackError(-3)
+            assertEquals(1, joins)
+            assertFalse(bridge.isLeaving)
+            second.release()
+            playback.onPlaybackError(-4)
+            assertEquals(listOf(-3), errors)
+        } finally {
+            first.release()
+            second.release()
+            bridge.completeLeave()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun queuedAndReleasedCommandsNeverReachAnotherRoom() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val bridge = RecordingAudienceBridge()
@@ -64,6 +107,7 @@ private class RecordingAudienceBridge : IosLiveSdkBridge {
     val refreshes = mutableListOf<String>()
     private var current = ""
     private var leaving: IosLiveOperationCallback? = null
+    val isLeaving get() = leaving != null
     var pendingBarrage: IosLiveOperationCallback? = null
     fun completeLeave() { val callback = leaving; leaving = null; current = ""; callback?.onSuccess() }
     override fun makeAudienceView(liveId: String, observer: IosAudiencePlayerObserver): UIView {

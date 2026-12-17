@@ -34,10 +34,7 @@ platform :ios, '15.0'
 use_frameworks!
 target 'NativeCompile' do
   pod 'GycLiveNative/Core', :path => ENV.fetch('GYC_IOS_SOURCE')
-  pod 'AtomicXCore', '4.3.9'
-  pod 'RTCRoomEngine/Professional', '4.3.9'
-  pod 'TXIMSDK_Plus_iOS_XCFramework', '9.1.7818'
-  pod 'TXLiteAVSDK_Professional', '13.5.21355'
+  pod 'AtomicXCore', :podspec => File.join(ENV.fetch('GYC_IOS_SOURCE'), 'ios/AtomicXCore.podspec.json')
   pod 'GycLiveNative/Renderer', :path => ENV.fetch('GYC_IOS_SOURCE')
 end
 POD

@@ -12,6 +12,7 @@ internal fun kuiklyLiveCallbacks(diagnostics: () -> Boolean = { false }, emit: (
     onCurrentUserMessageDisabled = { emit(mapOf("type" to "messageDisabled", "disabled" to it)) },
     onPictureInPictureChanged = { emit(mapOf("type" to "pictureInPictureChanged", "enabled" to it)) },
 ).apply {
+    onPlaybackError = { code -> emit(liveEventFields("playbackError", code)) }
     diagnosticObserver = object : LiveDiagnosticObserver {
         override val liveDiagnosticsEnabled: Boolean get() = diagnostics()
         override fun onLiveDiagnostic(event: LiveDiagnosticEvent) { if (diagnostics()) emit(event.toLiveDiagnosticFields()) }

@@ -45,10 +45,8 @@ internal class AtomicAudienceSession(
     private val token = Any()
     private var state = State.WAITING
     private var joinCompleted = false
-    private var joinedOnce = false
     private var releaseRequested = false
     private var terminalEventDelivered = false
-    private var tokenReleased = false
     private var joinTimeoutJob: Job? = null
     private var leaveTimeoutJob: Job? = null
 
@@ -68,7 +66,6 @@ internal class AtomicAudienceSession(
     fun joined(onReady: () -> Unit = {}) {
         if (state == State.RELEASED || state == State.LEAVING || joinCompleted) return
         joinCompleted = true
-        joinedOnce = true
         cancelJoinTimeout()
         if (releaseRequested || state == State.ENDED) {
             startLeave()
@@ -102,17 +99,17 @@ internal class AtomicAudienceSession(
 
     fun liveEnded(message: String = "") {
         if (releaseRequested || state == State.LEAVING || state == State.RELEASED || terminalEventDelivered) return
+        val wasJoined = isJoined
         terminalEventDelivered = true
         state = State.ENDED
-        if (joinCompleted && joinedOnce) {
+        if (wasJoined) {
             AtomicAudienceRuntimeRegistry.info("观看中的 AtomicX 直播已结束，liveId=$liveId")
             events.onLiveEnded()
-            startLeave()
         } else {
             AtomicAudienceRuntimeRegistry.info("AtomicX 直播进房前已结束，liveId=$liveId")
             events.onLiveUnavailable(message)
-            if (joinCompleted) startLeave()
         }
+        if (joinCompleted) startLeave()
     }
 
     fun liveUnavailable(message: String) {
@@ -128,20 +125,18 @@ internal class AtomicAudienceSession(
 
     /** 宿主释放可重复调用；若 join 尚未回调，等待回调或超时后再离房，避免 leave/join 交叉。 */
     fun release() {
-        if (releaseRequested || tokenReleased) return
+        if (releaseRequested || state == State.RELEASED) return
         releaseRequested = true
         AtomicAudienceRuntimeRegistry.info("宿主请求释放 AtomicX 会话，liveId=$liveId, state=$state")
         when (state) {
             State.WAITING -> releaseToken()
-            State.JOINING -> if (joinCompleted) startLeave()
-            State.JOINED -> startLeave()
-            State.ENDED -> if (joinCompleted || joinedOnce) startLeave()
+            State.JOINING, State.JOINED, State.ENDED -> if (joinCompleted) startLeave()
             State.LEAVING, State.RELEASED -> Unit
         }
     }
 
     private fun startJoin() {
-        if (releaseRequested || terminalEventDelivered || tokenReleased) {
+        if (releaseRequested || terminalEventDelivered || state == State.RELEASED) {
             releaseToken()
             return
         }
@@ -157,18 +152,20 @@ internal class AtomicAudienceSession(
             join()
         } catch (error: Throwable) {
             AtomicAudienceRuntimeRegistry.error("AtomicX 进房调用异常，liveId=$liveId", error)
+            // 平台可能已经同步回执并完成离房，不能把已结算的会话改回 ENDED。
+            if (state == State.LEAVING || state == State.RELEASED) return
+            joinCompleted = true
+            state = State.ENDED
             if (!releaseRequested && !terminalEventDelivered) {
                 terminalEventDelivered = true
                 events.onJoinFailed(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
             }
-            joinCompleted = true
-            state = State.ENDED
             startLeave()
         }
     }
 
     private fun startLeave() {
-        if (tokenReleased || state == State.LEAVING) return
+        if (state == State.RELEASED || state == State.LEAVING) return
         cancelJoinTimeout()
         state = State.LEAVING
         AtomicAudienceRuntimeRegistry.info("开始清理 AtomicX 观看会话，liveId=$liveId")
@@ -183,7 +180,7 @@ internal class AtomicAudienceSession(
         }
         try {
             leave { succeeded, code, message ->
-                if (tokenReleased) return@leave
+                if (state != State.LEAVING) return@leave
                 if (succeeded) {
                     AtomicAudienceRuntimeRegistry.info("AtomicX 离房处理完成，liveId=$liveId")
                 } else {
@@ -206,7 +203,8 @@ internal class AtomicAudienceSession(
     private fun queueTimedOut() {
         if (state != State.WAITING || releaseRequested) return
         terminalEventDelivered = true
-        state = State.RELEASED
+        // 失败回调可同步触发 release。排队期间未进房，通知返回后才归还令牌。
+        state = State.ENDED
         events.onJoinFailed(ERROR_ATOMIC_SESSION_QUEUE_TIMEOUT, messages.queueTimeout)
         releaseToken()
     }
@@ -215,11 +213,12 @@ internal class AtomicAudienceSession(
         // 关播/不可用事件会先进入 ENDED，但在途 join 仍必须在期限内完成清理。
         if ((state != State.JOINING && state != State.ENDED) || joinCompleted) return
         AtomicAudienceRuntimeRegistry.warning("AtomicX 进房超时，liveId=$liveId")
+        // 先结束观看，再通知宿主。通知期间到达的进房回执只能触发离房。
+        state = State.ENDED
         if (!releaseRequested && !terminalEventDelivered) {
             terminalEventDelivered = true
             events.onJoinFailed(ERROR_ATOMIC_JOIN_TIMEOUT, messages.joinTimeout)
         }
-        state = State.ENDED
         // 旧 SDK 的 join 回执也会先更新共享房间。仍由旧回执开始离房，避免它在离房结算后写入新会话。
         if (!awaitStoreCallbackAfterTimeout) {
             joinCompleted = true
@@ -228,8 +227,7 @@ internal class AtomicAudienceSession(
     }
 
     private fun releaseToken() {
-        if (tokenReleased) return
-        tokenReleased = true
+        if (state == State.RELEASED) return
         state = State.RELEASED
         cancelJoinTimeout()
         leaveTimeoutJob?.cancel()

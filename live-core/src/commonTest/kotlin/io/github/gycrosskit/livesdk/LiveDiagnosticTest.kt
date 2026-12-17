@@ -10,10 +10,10 @@ class LiveDiagnosticTest {
             override fun onLiveDiagnostic(event: LiveDiagnosticEvent) {
                 events += event
                 if (event.kind == LiveDiagnosticKind.RENDER_BOUND && event.generation == 1L)
-                    emitter.bound(LiveDiagnosticSource.ANDROID_LIVE_CORE_VIEW)
+                    emitter.bound(LiveDiagnosticSource.ANDROID_ATOMIC_LIVE_VIEW)
             }
         } }
-        emitter.bound(LiveDiagnosticSource.ANDROID_LIVE_CORE_VIEW)
+        emitter.bound(LiveDiagnosticSource.ANDROID_ATOMIC_LIVE_VIEW)
         assertEquals(listOf(1L, 2L, 2L, 1L), events.map { it.generation })
         assertTrue(events.filter { it.kind == LiveDiagnosticKind.FIRST_FRAME }.all { it.state == LiveDiagnosticState.UNAVAILABLE })
     }

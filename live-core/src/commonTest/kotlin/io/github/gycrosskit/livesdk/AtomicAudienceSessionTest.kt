@@ -13,6 +13,112 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class AtomicAudienceSessionTest {
     @Test
+    fun `a throwing join cannot repeat a synchronous failure and leave`() {
+        val gate = ImmediateGate()
+        val events = RecordingEvents()
+        lateinit var startJoin: () -> Unit
+        lateinit var current: AtomicAudienceSession
+        var leaves = 0
+        current = AtomicAudienceSession(
+            liveId = "live",
+            messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+            events = events,
+            join = {
+                current.joinFailed(7, "rejected")
+                error("platform threw after replying")
+            },
+            leave = { finish -> leaves++; finish(true, 0, "") },
+            gate = object : AtomicAudienceSessionGate by gate {
+                override fun acquire(token: Any, liveId: String, onTimeout: () -> Unit, start: () -> Unit) {
+                    startJoin = start
+                }
+            },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        startJoin()
+        assertEquals(1, events.joinFailed)
+        assertEquals(1, leaves)
+        assertEquals(1, gate.releaseCount)
+    }
+
+    @Test
+    fun `late join inside timeout notification cannot overwrite a pending leave`() = runTest {
+        val gate = ImmediateGate()
+        lateinit var current: AtomicAudienceSession
+        lateinit var finishLeave: (Boolean, Int, String) -> Unit
+        current = AtomicAudienceSession(
+            liveId = "live",
+            messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+            events = object : AtomicAudienceSessionEvents by RecordingEvents() {
+                override fun onJoinFailed(code: Int, message: String) {
+                    assertEquals(ERROR_ATOMIC_JOIN_TIMEOUT, code)
+                    current.joined { error("Timed out join became active") }
+                }
+            },
+            join = {},
+            leave = { finishLeave = it },
+            gate = gate,
+            scope = CoroutineScope(coroutineContext + SupervisorJob()),
+            awaitStoreCallbackAfterTimeout = true,
+        )
+        advanceTimeBy(ATOMIC_JOIN_TIMEOUT_MILLIS)
+        runCurrent()
+        assertEquals(0, gate.releaseCount)
+        finishLeave(true, 0, "")
+        assertEquals(1, gate.releaseCount)
+    }
+
+    @Test
+    fun `queue timeout notifies before returning the token even when host releases synchronously`() {
+        val calls = mutableListOf<String>()
+        lateinit var timeout: () -> Unit
+        lateinit var current: AtomicAudienceSession
+        val gate = object : AtomicAudienceSessionGate {
+            override fun acquire(token: Any, liveId: String, onTimeout: () -> Unit, start: () -> Unit) {
+                timeout = onTimeout
+            }
+
+            override fun release(token: Any) { calls += "release" }
+        }
+        val events = object : AtomicAudienceSessionEvents by RecordingEvents() {
+            override fun onJoinFailed(code: Int, message: String) {
+                assertEquals(ERROR_ATOMIC_SESSION_QUEUE_TIMEOUT, code)
+                current.release()
+                calls += "failure"
+            }
+        }
+        current = session(gate, events) { error("A queued room never joined") }
+        timeout()
+        timeout()
+        current.release()
+        current.joined()
+        assertEquals(listOf("failure", "release"), calls)
+    }
+
+    @Test
+    fun `ending before and after join reports different terminals and releases once`() {
+        for (joined in listOf(false, true)) {
+            val gate = ImmediateGate()
+            val events = RecordingEvents()
+            var leaves = 0
+            val current = session(gate, events) { finish ->
+                leaves++
+                finish(true, 0, "")
+            }
+            if (joined) current.joined()
+            current.liveEnded()
+            current.release()
+            assertEquals(if (joined) 1 else 0, gate.releaseCount)
+            current.joined()
+            current.liveEnded()
+            assertEquals(if (joined) 1 else 0, events.liveEnded)
+            assertEquals(if (joined) 0 else 1, events.liveUnavailable)
+            assertEquals(1, leaves)
+            assertEquals(1, gate.releaseCount)
+        }
+    }
+
+    @Test
     fun `shared store stays reserved until a late leave success or failure has settled`() = runTest {
         for (success in listOf(true, false)) {
             val gate = ImmediateGate()
