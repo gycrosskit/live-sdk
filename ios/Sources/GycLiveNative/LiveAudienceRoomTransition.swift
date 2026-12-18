@@ -1,9 +1,9 @@
 import Foundation
 
-/// 等旧播放器的进房结束或超时，再提交离房并启动下一次进房。
+/// LiveListStore 的进离房不接收会话令牌。先有界结算旧操作，再提交下一次进房。
 /// 超时后只隔离本地旧代次；SDK 没有取消接口，无法确认厂商内部旧操作已经停止。
 final class LiveAudienceRoomTransition {
-    typealias Completion = () -> Void
+    typealias Completion = (Int?, String?) -> Void
 
     private enum Phase {
         case idle, joining(Int), joined(Int), leaving(Int)
@@ -15,8 +15,9 @@ final class LiveAudienceRoomTransition {
         let fail: (Int, String) -> Void
     }
 
-    private let leave: @MainActor () -> Void
+    private let leave: @MainActor (@escaping Completion) -> Void
     private let joinTimeout: UInt64
+    private let leaveTimeout: UInt64
     private var phase: Phase = .idle
     private var requested: Join?
     private var activeJoinFailure: ((Int, String) -> Void)?
@@ -25,9 +26,11 @@ final class LiveAudienceRoomTransition {
 
     init(
         joinTimeout: UInt64 = 20_000_000_000,
-        leave: @escaping @MainActor () -> Void
+        leaveTimeout: UInt64 = 8_000_000_000,
+        leave: @escaping @MainActor (@escaping Completion) -> Void
     ) {
         self.joinTimeout = joinTimeout
+        self.leaveTimeout = leaveTimeout
         self.leave = leave
     }
 
@@ -39,6 +42,13 @@ final class LiveAudienceRoomTransition {
         case .idle:
             return false
         }
+    }
+
+    @MainActor
+    func isPending(_ generation: Int) -> Bool {
+        if requested?.generation == generation { return true }
+        guard case .joining(let owner) = phase else { return false }
+        return owner == generation && activeJoinFailure != nil
     }
 
     @MainActor
@@ -63,8 +73,8 @@ final class LiveAudienceRoomTransition {
         guard case .joining(let owner) = phase, owner == generation else { return false }
         let keepJoin = activeJoinFailure != nil && requested == nil
         activeJoinFailure = nil
+        clearTimeout()
         if keepJoin {
-            clearTimeout()
             phase = .joined(generation)
             return true
         }
@@ -88,7 +98,7 @@ final class LiveAudienceRoomTransition {
     func waitForRelease(_ completion: Completion?) {
         guard let completion else { return }
         if case .idle = phase {
-            completion()
+            completion(nil, nil)
         } else {
             releaseCallbacks.append(completion)
         }
@@ -103,7 +113,7 @@ final class LiveAudienceRoomTransition {
         activeJoinFailure = nil
         phase = .idle
         clearTimeout()
-        callbacks.forEach { $0() }
+        callbacks.forEach { $0(nil, nil) }
     }
 
     @MainActor
@@ -113,12 +123,12 @@ final class LiveAudienceRoomTransition {
         activeJoinFailure = requested.fail
         let generation = requested.generation
         phase = .joining(generation)
-        timeout = Task { [weak self, delay = joinTimeout] in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard let self, case .joining(let owner) = self.phase, owner == generation else { return }
+        armTimeout(joinTimeout) { [weak self] in
+            guard let self, case .joining(let owner) = self.phase,
+                  owner == generation else { return }
             let fail = self.activeJoinFailure
             self.activeJoinFailure = nil
-            // join 已过期限才尝试一次离房；迟到 join 回执不能释放新播放器。
+            // join 已过期限才尝试一次离房；迟到 join 回执不再重复调用全局 leave。
             self.startLeave(owner)
             fail?(-20_002, "Tencent live join timed out")
         }
@@ -127,16 +137,38 @@ final class LiveAudienceRoomTransition {
 
     @MainActor
     private func startLeave(_ generation: Int) {
+        if case .leaving = phase { return }
         phase = .leaving(generation)
-        clearTimeout()
-        // leaveChannel 没有回执。必须等 stopPlay 和 leaveChannel 都返回，才交还本地所有权。
-        leave()
+        armTimeout(leaveTimeout) { [weak self] in
+            self?.finishLeave(generation, code: -1, message: "Tencent live leave timed out")
+        }
+        leave { [weak self] code, message in
+            LiveMainThread.run {
+                self?.finishLeave(generation, code: code, message: message)
+            }
+        }
+    }
+
+    @MainActor
+    private func finishLeave(_ generation: Int, code: Int?, message: String?) {
         guard case .leaving(let owner) = phase, owner == generation else { return }
+        clearTimeout()
         let callbacks = releaseCallbacks
         releaseCallbacks.removeAll()
+        // 退房错误只交给旧会话；它不能成为新会话的进房错误或永久屏障。
         phase = .idle
-        callbacks.forEach { $0() }
+        callbacks.forEach { $0(code, message) }
         startRequestedJoin()
+    }
+
+    @MainActor
+    private func armTimeout(_ delay: UInt64, onTimeout: @escaping @MainActor () -> Void) {
+        clearTimeout()
+        timeout = Task {
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            guard !Task.isCancelled else { return }
+            onTimeout()
+        }
     }
 
     @MainActor

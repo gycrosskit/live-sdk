@@ -1,3 +1,8 @@
+## 2.1.0
+
+- 完整观看默认使用 AUTO，支持按房间指定 ATOMIC_PLAYER 或 TRTC。同步升级 Maven 与 HAR，预览仍为静音播放。
+- 进房后同步开始播放和探测。切换时只允许一路出声，退出或更换模式后旧会话不再启动媒体。
+
 ## 2.0.0
 
 - `@gycrosskit/live-native` 与 Maven 组件和 iOS Git Pod 统一为 `2.0.0`。鸿蒙宿主同步升级 HAR 和 Kotlin 依赖。

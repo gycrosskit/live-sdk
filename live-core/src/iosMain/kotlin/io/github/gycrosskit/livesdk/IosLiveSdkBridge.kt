@@ -63,6 +63,12 @@ interface IosLiveAudienceSubscriptionBridge {
     fun resetAudienceListSubscription()
 }
 
+/** 宿主选择强制播放路径时须实现此可选桥。旧桥只使用默认自动入口。 */
+interface IosLivePlaybackModeBridge {
+    /** 按当前观看实例的固定模式进房，切换须等待上一实例释放。 */
+    fun makeAudienceView(liveId: String, playbackMode: LivePlaybackMode, observer: IosAudiencePlayerObserver): UIView
+}
+
 /** Swift 播放器把官方 SDK 事件转换为 live-sdk 已定义的稳定语义。 */
 interface IosAudiencePlayerObserver {
     /** SDK 已确认进房，之后互动资源才可使用。 */

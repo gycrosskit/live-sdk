@@ -74,6 +74,33 @@ class AndroidAtomicPlayerEventsTest {
     }
 
     @Test
+    fun autoRequiresPlaybackEvidenceFromThisRoomAndObserver() {
+        val playing = """{"property":"playbackStatus","playbackStatus":2}"""
+        val fps = """{"property":"statistics","statistics":{"videoFps":12}}"""
+        events.observe("a", onReady = { received += "old" }) {}
+        events.dispatchState("a", fps)
+        events.observe("a", onReady = { received += "new" }) {}
+        events.dispatchState("other", fps)
+        events.dispatchState("other", playing)
+        events.dispatchState("a", """{"property":"statistics","statistics":{"videoFps":0}}""")
+        events.dispatchState("a", """{"property":"playbackStatus","playbackStatus":1}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, events.ready)
+        assertEquals(emptyList(), received)
+        events.dispatchState("a", fps)
+        assertEquals(true, events.ready)
+        events.dispatchState("a", playing)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("new"), received)
+        val stop = events.observe("b", onReady = { received += "playing" }) {}
+        events.dispatchState("b", playing)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("new", "playing"), received)
+        stop()
+        assertEquals(false, events.ready)
+    }
+
+    @Test
     fun onlyCurrentPlayerErrorReachesSameRoomAfterReentry() {
         events.observe("a") { received += "old" }
         events.dispatch("a", """{"type":"onPlayerError","code":1}""")

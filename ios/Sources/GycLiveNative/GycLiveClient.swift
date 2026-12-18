@@ -30,7 +30,7 @@ public final class GycLiveClient: NSObject {
 
     // MARK: - 完整直播间状态
 
-    /// 当前唯一完整直播播放 View；实际类型由 AtomicX 创建，对消费方仅暴露 UIView。
+    /// 当前唯一完整观看容器，切换媒体来源时保持同一实例。
     weak var activeAudienceView: UIView?
     /// 当前完整观看会话的腾讯直播 ID；回调另外校验 View 身份或会话代次。
     var activeLiveID: String?
@@ -38,14 +38,27 @@ public final class GycLiveClient: NSObject {
     var audienceObserver: GycAudiencePlayerObserver?
     /// 真正进房时才创建播放器，旧进房请求结算前不能被排队中的新 View 替换。
     private var activeAudiencePlayer: AtomicPlayer?
+    private var sharedPlayback: LiveSharedPlayback?
     private var liveEventSubscription: LivePlayerEvents?
     private weak var releasingAudienceView: UIView?
     private var releasingAudienceGeneration: Int?
-    private lazy var roomTransition = LiveAudienceRoomTransition { [weak self] in
-        guard let player = self?.activeAudiencePlayer else { return }
-        self?.activeAudiencePlayer = nil
-        player.stopPlay()
-        player.leaveChannel()
+    private lazy var roomTransition = LiveAudienceRoomTransition { [weak self] complete in
+        if let shared = self?.sharedPlayback {
+            self?.sharedPlayback = nil
+            shared.stop()
+            LiveListStore.shared.leaveLive { result in
+                switch result {
+                case .success: complete(nil, nil)
+                case .failure(let error): complete(error.code, error.message)
+                }
+            }
+        } else {
+            let player = self?.activeAudiencePlayer
+            self?.activeAudiencePlayer = nil
+            player?.stopPlay()
+            player?.leaveChannel()
+            complete(nil, nil)
+        }
     }
 
     // MARK: - 业务 IM 与系统 PiP
@@ -142,11 +155,17 @@ public final class GycLiveClient: NSObject {
     /// - Parameter liveId: 当前实例的腾讯直播间 ID。
     /// - Parameter observer: 当前会话事件观察者，回执调度到 Main；换会话后旧绑定失效。
     public func makeAudienceView(liveId: String, observer: GycAudiencePlayerObserver) -> UIView {
+        makeAudienceView(liveId: liveId, playbackMode: .auto, observer: observer)
+    }
+
+    /// 创建固定模式的完整观看会话，切换模式需释放旧 View 后重新创建。
+    public func makeAudienceView(liveId: String, playbackMode: GycLivePlaybackMode,
+                                 observer: GycAudiencePlayerObserver) -> UIView {
         onMainSync {
             self.previewSession.stop()
             self.releaseActiveAudience(leaveRoom: true)
 
-            let coreView = AtomicLiveView(viewType: .playView)
+            let coreView: UIView = playbackMode == .atomicPlayer ? AtomicLiveView(viewType: .playView) : UIView()
             coreView.backgroundColor = .black
             // 直播间清屏、连击点赞等手势统一由宿主 UI 处理，原生层不得抢占触摸。
             coreView.isUserInteractionEnabled = false
@@ -157,14 +176,57 @@ public final class GycLiveClient: NSObject {
 
             let generation = self.audienceGeneration
             self.roomTransition.join(generation: generation, start: { [weak self = self] in
-                self?.joinAudience(liveId: liveId, view: coreView, generation: generation)
-            }, fail: { [weak self = self] code, message in
-                DispatchQueue.main.async {
-                    guard let self, self.audienceGeneration == generation else { return }
-                    self.audienceObserver?.onJoinFailed(code: Int32(clamping: code), message: message)
+                if let playerView = coreView as? AtomicLiveView {
+                    self?.joinAudience(liveId: liveId, view: playerView, generation: generation)
+                } else {
+                    self?.joinShared(liveId: liveId, view: coreView, generation: generation, mode: playbackMode)
                 }
+            }, fail: { code, message in
+                // transition 只交付一次超时。即使此时注销，也须让原观察者结算在途请求。
+                observer.onJoinFailed(code: Int32(clamping: code), message: message)
             })
             return coreView
+        }
+    }
+
+    @MainActor
+    private func joinShared(liveId: String, view: UIView, generation: Int, mode: GycLivePlaybackMode) {
+        let playback = LiveSharedPlayback(view: view, liveID: liveId, mode: mode) { [weak self] event in
+            guard let self, self.audienceGeneration == generation, self.activeLiveID == liveId,
+                  self.sharedPlayback != nil else { return }
+            switch event {
+            case .ended, .kicked:
+                self.handleRoomTerminal(event, generation: generation)
+            case .failed(let code, _):
+                guard self.roomTransition.isJoined(generation) else { return }
+                self.audienceObserver?.onPlaybackError(code: Int32(clamping: code))
+            }
+        }
+        sharedPlayback = playback
+        LiveListStore.shared.joinLive(liveID: liveId) { [weak self, weak view, weak playback] result in
+            DispatchQueue.main.async {
+                // 旧 View 已释放时也要结算 join，再由 transition 发起对应的 leaveLive。
+                guard let self, self.roomTransition.finishJoin(generation),
+                      let playback, self.sharedPlayback === playback, let view, self.activeAudienceView === view,
+                      self.audienceGeneration == generation, let observer = self.audienceObserver else { return }
+                switch result {
+                case .failure(let error):
+                    playback.stop()
+                    observer.onJoinFailed(code: Int32(clamping: error.code), message: error.message)
+                case .success(let info):
+                    guard info.liveID == liveId, !info.liveOwner.userID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        playback.stop()
+                        observer.onJoinFailed(code: -20_003, message: "Invalid live room or owner")
+                        return
+                    }
+                    observer.onJoinSucceeded()
+                    guard self.audienceGeneration == generation, self.sharedPlayback === playback else { return }
+                    playback.start(owner: info.liveOwner.userID)
+                    self.interactionSession.bind(liveID: liveId, observer: observer)
+                    guard self.audienceGeneration == generation else { return }
+                    self.publishLiveInfo(info)
+                }
+            }
         }
     }
 
@@ -188,8 +250,8 @@ public final class GycLiveClient: NSObject {
                     observer.onJoinSucceeded()
                     guard self.audienceGeneration == generation, self.activeAudiencePlayer != nil,
                           self.activeAudiencePlayer === player else { return }
-                    player?.setVolume(100)
                     player?.startPlay(url: "livekit://liveid=\(liveId)")
+                    player?.setVolume(100)
                     self.interactionSession.bind(liveID: liveId, observer: observer)
                     guard self.audienceGeneration == generation else { return }
                     self.fetchAudienceLiveInfo(liveID: liveId, generation: generation)
@@ -202,13 +264,19 @@ public final class GycLiveClient: NSObject {
         }
     }
 
-    /// 只释放仍为当前实例的播放 View；提交离房并完成本地清理后再放行。
+    /// 只释放当前观看 View。共享模式等待离房回执或超时，独立播放器等待本地离频道调用返回。
     /// - Parameter view: 待释放 UIView，以对象身份核验当前实例归属。
     /// - Parameter callback: Main 通知本地释放完成。
     public func releaseAudienceView(view: UIView, callback: GycLiveOperationCallback) {
         // 调用方可能在移除视图后立即释放最后一个强引用，保留到 Main 核验归属并提交清理。
         onMain {
-            let complete = { callback.onSuccess() }
+            let complete: LiveAudienceRoomTransition.Completion = { code, message in
+                if let code {
+                    callback.onFailure(code: Int32(clamping: code), message: message ?? "")
+                } else {
+                    callback.onSuccess()
+                }
+            }
             if self.activeAudienceView === view {
                 self.releaseActiveAudience(leaveRoom: true, completion: complete)
             } else if self.releasingAudienceView === view,
@@ -229,16 +297,7 @@ public final class GycLiveClient: NSObject {
                 guard let self, self.audienceGeneration == generation,
                       self.activeLiveID == liveID else { return }
                 switch result {
-                case .success(let liveInfo):
-                    let owner = liveInfo.liveOwner
-                    self.audienceObserver?.onLiveInfo(
-                        roomId: liveInfo.liveID,
-                        liveName: liveInfo.liveName,
-                        notice: liveInfo.notice,
-                        ownerId: owner.userID,
-                        ownerName: owner.userName,
-                        ownerAvatarUrl: owner.avatarURL
-                    )
+                case .success(let liveInfo): self.publishLiveInfo(liveInfo)
                 case .failure(let error):
                     self.log(.warning, "iOS AtomicX 获取直播间信息失败，liveID=\(liveID), code=\(error.code)")
                 }
@@ -247,18 +306,35 @@ public final class GycLiveClient: NSObject {
     }
 
     @MainActor
+    private func publishLiveInfo(_ info: LiveInfo) {
+        let owner = info.liveOwner
+        audienceObserver?.onLiveInfo(roomId: info.liveID, liveName: info.liveName, notice: info.notice,
+                                     ownerId: owner.userID, ownerName: owner.userName, ownerAvatarUrl: owner.avatarURL)
+    }
+
+    @MainActor
     private func observeLiveEvents(liveID: String, generation: Int) {
         liveEventSubscription = LivePlayerEvents(liveID: liveID) { [weak self] event in
             guard let self, activeLiveID == liveID, activeAudiencePlayer != nil,
                   audienceGeneration == generation else { return }
             switch event {
-            case .ended: audienceObserver?.onLiveEnded()
-            case .kicked: audienceObserver?.onKickedOut()
+            case .ended, .kicked:
+                handleRoomTerminal(event, generation: generation)
             case .failed(let code, _):
                 guard roomTransition.isJoined(generation) else { return }
                 audienceObserver?.onPlaybackError(code: Int32(clamping: code))
                 log(.warning, "iOS AtomicX 播放失败，liveID=\(liveID), code=\(code)")
             }
+        }
+    }
+
+    @MainActor
+    private func handleRoomTerminal(_ event: LivePlayerEvents.Event, generation: Int) {
+        if case .ended = event { audienceObserver?.onLiveEnded() }
+        else { audienceObserver?.onKickedOut() }
+        // 终态早于进房回执时，纯 Swift 观察者也可能没有同步释放 View。
+        if generation == audienceGeneration && roomTransition.isPending(generation) {
+            releaseActiveAudience(leaveRoom: true)
         }
     }
 
@@ -369,12 +445,19 @@ public final class GycLiveClient: NSObject {
     @MainActor
     func releaseActiveAudience(
         leaveRoom: Bool,
-        completion: (() -> Void)? = nil
+        completion: LiveAudienceRoomTransition.Completion? = nil
     ) {
         if activeAudienceView != nil || activeLiveID != nil {
             if roomTransition.owns(audienceGeneration) {
                 releasingAudienceView = activeAudienceView
                 releasingAudienceGeneration = audienceGeneration
+            }
+            // KMP 释放中仍等 join 回执才能调用 releaseAudienceView。注销、替换或终态
+            // 取消进房时，通知原观察者结算，实际清理仍由 transition 等待 SDK 回执。
+            if roomTransition.isPending(audienceGeneration), let observer = audienceObserver {
+                DispatchQueue.main.async {
+                    observer.onJoinFailed(code: -20_004, message: "Live join cancelled")
+                }
             }
             releasePictureInPicture(notify: true)
             audienceGeneration += 1
@@ -396,6 +479,8 @@ public final class GycLiveClient: NSObject {
         releasingAudienceView = nil
         releasingAudienceGeneration = nil
         activeAudiencePlayer = nil
+        sharedPlayback?.stop()
+        sharedPlayback = nil
         roomTransition.resetAfterLogout()
     }
 

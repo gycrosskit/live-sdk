@@ -1,5 +1,12 @@
 package io.github.gycrosskit.livesdk
 
+/** 完整观看的播放方式。AUTO 同时开始 AtomicPlayer 播放和主播主视频探测，预览忽略此项。 */
+enum class LivePlaybackMode {
+    AUTO,
+    ATOMIC_PLAYER,
+    TRTC,
+}
+
 /** 可选的进房后播放错误通知。只传错误码，不触发关播或离房。 */
 interface AtomicPlaybackErrorObserver {
     fun onPlaybackError(code: Int)

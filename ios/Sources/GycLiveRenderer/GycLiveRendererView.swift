@@ -44,7 +44,8 @@ open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
             let config = Self.dictionary(room)
             if let id = config["liveId"] as? String, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let preview = config["preview"] as? Bool ?? false
-                let identity = "\(id.utf8.count):\(id):\(preview)"
+                let playbackMode = preview ? "" : (config["playbackMode"] as? String ?? "AUTO")
+                let identity = "\(id.utf8.count):\(id):\(preview):\(playbackMode)"
                 // 事件注册可能晚于换房；旧房间缓存不能随后回放到新页面。
                 if roomIdentity != identity { pendingEvents.removeAll(); roomIdentity = identity }
             }

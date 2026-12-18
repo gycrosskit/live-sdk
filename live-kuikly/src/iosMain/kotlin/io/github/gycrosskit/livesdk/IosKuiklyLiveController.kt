@@ -49,7 +49,7 @@ class IosKuiklyLiveController private constructor(
     /**
      * Main 接收完整房间 JSON；换房或切模式先停止旧会话，无效输入发送 joinFailed。
      *
-     * @param value 完整房间 JSON，包含 liveId、preview、active。
+     * @param value 完整房间 JSON，包含 liveId、preview、active、playbackMode。
      */
     fun configure(value: String) {
         if (released) return
@@ -142,7 +142,7 @@ class IosKuiklyLiveController private constructor(
                 val token = ++generation
                 val player = IosLiveAudienceSession(request.liveId,
                     kuiklyLiveCallbacks({ room?.diagnostics == true }) { publish(it, token) },
-                    likeReporter, request.deltaAudienceEvents)
+                    likeReporter, request.deltaAudienceEvents, request.playbackMode)
                 if (request.deltaAudienceEvents) player.setAudienceListRequest(audienceRequest.value)
                 audience = player
                 mount(player.view)

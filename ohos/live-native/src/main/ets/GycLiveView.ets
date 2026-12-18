@@ -1,5 +1,5 @@
 import { KRAny, KuiklyRenderBaseView, KuiklyRenderCallback } from '@kuikly-open/render';
-import { GycLiveClient, NativeLiveSession, LiveNativeEvent, LivePictureInPictureOwner } from './GycLiveClient';
+import { GycLiveClient, LivePlaybackMode, NativeLiveSession, LiveNativeEvent, LivePictureInPictureOwner } from './GycLiveClient';
 import { AtomicLiveView, ErrorInfo } from '@tencentcloud/atomicxcore';
 import { ComponentContent } from '@ohos.arkui.node';
 import { createGycLiveView } from './LiveComponent';
@@ -8,6 +8,7 @@ import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 
 interface Command {
+  playbackMode?: LivePlaybackMode;
   diagnosticEnabled?: boolean; operationId?: string;
   generation?: number; liveId?: string; count?: number; message?: string; requestId?: string | number;
   success?: boolean; accepted?: boolean; event?: KRAny; wideContent?: boolean;
@@ -27,6 +28,8 @@ class PendingReply {
 
 export class LivePictureInPictureSurface {
   readonly request: number;
+  readonly viewId: string;
+  readonly libraryName?: string;
   readonly session: NativeLiveSession;
   readonly aspect: number;
   readonly controller: XComponentController = new XComponentController();
@@ -43,6 +46,8 @@ export class LivePictureInPictureSurface {
 
   constructor(request: number, session: NativeLiveSession, aspect: number) {
     this.request = request;
+    this.viewId = (session.trtc?.viewId ?? 'live') + '-pip-' + request;
+    if (session.trtc?.canUsePictureInPicture()) this.libraryName = 'liteavsdk';
     this.session = session;
     this.aspect = aspect;
     this.ready = new Promise<void>(resolve => { this.resolveReady = resolve; });
@@ -70,6 +75,13 @@ export class LivePictureInPictureSurface {
 export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPictureOwner {
   static readonly VIEW_NAME: string = 'GycLiveView';
   session: NativeLiveSession | null = null;
+  private renderMode: LivePlaybackMode = LivePlaybackMode.AUTO;
+  get trtcSession(): NativeLiveSession | null {
+    return this.renderMode === LivePlaybackMode.ATOMIC_PLAYER ? null : this.session;
+  }
+  get playerSession(): NativeLiveSession | null {
+    return this.renderMode === LivePlaybackMode.TRTC ? null : this.session;
+  }
   readonly surfaceController: XComponentController = new XComponentController();
   pictureInPictureSurface: LivePictureInPictureSurface | null = null;
   get pictureInPictureAspect(): number { return this.pictureInPictureSurface?.aspect ?? -1; }
@@ -103,7 +115,8 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
   }
   private configure(): void {
     if (!this.room || !this.nativeCallback) return;
-    this.nativeCallback({ type: 'configuration', room: this.room, visible: this.playbackVisible(), ready: GycLiveClient.isReady() });
+    this.nativeCallback({ type: 'configuration', room: this.room, visible: this.playbackVisible(),
+      canStart: this.canStart(), generation: this.session?.generation, ready: GycLiveClient.isReady() });
   }
   /** 完整观看保留已加入的房间；预览仍随前后台和显隐停止。 */
   setVisible(visible: boolean): void {
@@ -134,6 +147,9 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
   private isForeground(): boolean {
     return GycLiveClient.isForeground(this.getUIContext()?.getHostContext());
   }
+  private canStart(): boolean {
+    return !this.roomClosed && this.attached && this.isForeground();
+  }
   private playbackVisible(): boolean {
     const session = this.session;
     if (this.roomClosed || session?.closed) return false;
@@ -145,7 +161,8 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     if (surface && this.pipCurrent(surface) && this.pipPhase === 'restoring' && !this.pipController && this.attached && this.isForeground()) {
       this.releasePictureInPictureSurface(surface);
     }
-    this.nativeCallback?.({ type: 'visibility', visible: this.playbackVisible(), ready: GycLiveClient.isReady() });
+    this.nativeCallback?.({ type: 'visibility', visible: this.playbackVisible(),
+      canStart: this.canStart(), generation: this.session?.generation, ready: GycLiveClient.isReady() });
   }
   private pipCurrent(surface: LivePictureInPictureSurface): boolean {
     return !this.destroyed && !surface.session.closed && this.session === surface.session && this.pictureInPictureSurface === surface;
@@ -174,12 +191,12 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     this.pictureInPictureSurface = null;
     this.pipPhase = 'idle';
     GycLiveClient.releasePictureInPicture(this);
-    surface.session.audienceRenderer?.stopPictureInPicture(surface.surfaceId);
+    surface.session.stopPictureInPicture(surface.surfaceId, surface.viewId);
   }
 
   private async enterPictureInPicture(wideContent: boolean): Promise<void> {
     const session = this.session;
-    if (!session || session.closed || !session.info || !session.audienceRenderer?.canUsePictureInPicture() ||
+    if (!session || session.closed || !session.info || !session.canUsePictureInPicture() ||
       !this.attached || !this.isForeground() || !PiPWindow.isPiPEnabled() || this.pipPhase !== 'idle' || this.pipStarting !== null ||
       !GycLiveClient.claimPictureInPicture(this)) throw new Error('Picture in picture is not ready');
     const surface = new LivePictureInPictureSurface(++this.requestId, session, wideContent ? 16 / 9 : 9 / 16);
@@ -206,8 +223,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         templateType: PiPWindow.PiPTemplateType.VIDEO_LIVE,
         contentWidth: wideContent ? 1280 : 720, contentHeight: wideContent ? 720 : 1280 });
       if (!this.pipCurrent(surface)) throw new Error('Session released');
-      const renderer = surface.session.audienceRenderer;
-      if (!renderer || surface.outputLost || !this.attached || !this.isForeground()) throw new Error('Picture in picture is not ready');
+      if (!surface.session.canUsePictureInPicture() || surface.outputLost || !this.attached || !this.isForeground()) throw new Error('Picture in picture is not ready');
       this.pipController = controller;
       const currentController = controller;
       controller.on('stateChange', (state: PiPWindow.PiPState, _reason: string) => {
@@ -249,7 +265,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
         this.notifyVisibility();
       });
       controller.setAutoStartEnabled(false);
-      renderer.startPictureInPicture(surface.surfaceId, () => { this.restoreAfterOutputLoss(surface).catch(() => {}); });
+      surface.session.startPictureInPicture(surface.surfaceId, surface.viewId, () => { this.restoreAfterOutputLoss(surface).catch(() => {}); });
       startCalled = true;
       await controller.startPiP();
       if (!this.pipCurrent(surface)) throw new Error('Session released');
@@ -370,7 +386,7 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
   }
   private emit(event: LiveNativeEvent): void { if (!this.destroyed) this.nativeCallback?.(event); }
   playerViewParameters(session: NativeLiveSession): AtomicPlaybackViewParameters {
-    return { view: session.view, mixSurfaceController: this.surfaceController };
+    return { view: session.view!, mixSurfaceController: this.surfaceController };
   }
 
   call(method: string, params: KRAny, callback: KuiklyRenderCallback | null): KRAny {
@@ -410,16 +426,25 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     if (method === 'sdkJoin' || method === 'sdkPreview') {
       const generation = value.generation;
       const id = value.liveId;
-      if (this.roomClosed || !Number.isSafeInteger(generation) || generation! < this.publishedGeneration || typeof id !== 'string' || !id.trim() ||
-        !this.attached || !this.isForeground() || !GycLiveClient.isReady()) {
+      if (!this.canStart() || !Number.isSafeInteger(generation) || generation! < this.publishedGeneration || typeof id !== 'string' || !id.trim() ||
+        !GycLiveClient.isReady()) {
         callback?.({ success: false, message: 'Not ready' }); return null;
       }
       if (value.audienceDelta !== undefined && typeof value.audienceDelta !== 'boolean') {
         callback?.({ success: false, message: 'Invalid audience protocol' }); return null;
       }
+      const mode = method === 'sdkPreview' ? LivePlaybackMode.ATOMIC_PLAYER :
+        (value.playbackMode === undefined ? LivePlaybackMode.AUTO : value.playbackMode);
+      if (mode !== LivePlaybackMode.AUTO && mode !== LivePlaybackMode.TRTC && mode !== LivePlaybackMode.ATOMIC_PLAYER) {
+        callback?.({ success: false, message: 'Invalid playback mode' }); return null;
+      }
       const old = this.session;
       const session: NativeLiveSession = new NativeLiveSession(id, generation!, method === 'sdkPreview', event => this.emit(event),
-        () => this.stopPictureInPicture(session), value.audienceDelta === true, value.diagnosticEnabled === true);
+        () => this.stopPictureInPicture(session), value.audienceDelta === true, value.diagnosticEnabled === true,
+        mode, this.getUIContext()?.getHostContext(), route => {
+          if (this.session === session && !session.closed) this.renderMode = route;
+        });
+      this.renderMode = mode;
       this.session = session;
       if (old) GycLiveClient.leave(old).catch(() => {});
       GycLiveClient.enter(session).then(() => {
@@ -438,7 +463,10 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     const session = this.session;
     if (method.startsWith('sdk')) {
       if (!session || session.generation !== value.generation) { callback?.({ success: false, message: 'Stale session' }); return null; }
-      if (method === 'sdkLeave' || method === 'sdkStopPreview') {
+      if (method === 'sdkInvalidateJoin') {
+        session.invalidate();
+        callback?.({ success: true });
+      } else if (method === 'sdkLeave' || method === 'sdkStopPreview') {
         this.session = null;
         GycLiveClient.leave(session).then(() => callback?.({ success: true }))
           .catch((error: Error) => callback?.({ success: false, code: -1, message: error.message }));

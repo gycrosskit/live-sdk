@@ -26,8 +26,7 @@ internal class KuiklyNativeLiveController(
     private var room: KuiklyLiveRoom? = null
     private val audienceRequest = MutableStateFlow<Long?>(null)
     private val audienceListResults = MutableStateFlow<LiveAudienceListResult?>(null)
-    private var ready = false
-    private var visible = false
+    private var joining: Long? = null
     private var explicitRelease = false
     private var disposed = false
     private var generation = 0L
@@ -54,11 +53,9 @@ internal class KuiklyNativeLiveController(
                     publish(liveEventFields("joinFailed", -1, "Invalid room configuration"))
                     return
                 }
-                ready = event.optBoolean("ready")
-                visible = event.optBoolean("visible")
-                reconcile()
+                reconcile(event)
             }
-            "visibility" -> { visible = event.optBoolean("visible"); ready = event.optBoolean("ready"); reconcile() }
+            "visibility" -> reconcile(event)
             "destroyed" -> release()
             "command" -> command(event)
             else -> {
@@ -111,10 +108,16 @@ internal class KuiklyNativeLiveController(
         }
     }
 
-    private fun reconcile() {
+    private fun reconcile(event: JSONObject) {
         val request = room ?: return
         if (disposed || explicitRelease) return
-        if (!ready || !request.active || !visible) { stop(); return }
+        // 后台续播只属于正在观看的这一代，不能据此启动换房或切模式后的新会话。
+        val visible = event.optBoolean("visible")
+        val continuing = audience != null && visible && event.optLong("generation") == generation
+        if (!event.optBoolean("ready") || !request.active || (!continuing && !event.optBoolean("canStart", visible))) {
+            stop()
+            return
+        }
         if (request.preview) {
             if (preview == null) {
                 val token = ++generation
@@ -142,7 +145,14 @@ internal class KuiklyNativeLiveController(
                 override var currentUserId: String = ""
                 override fun join(liveId: String, observer: LiveAudiencePlatformObserver) {
                     this@KuiklyNativeLiveController.observer = observer
-                    native("sdkJoin", token, { put("liveId", liveId); put("audienceDelta", request.deltaAudienceEvents); put("diagnosticEnabled", request.diagnostics) }) { result ->
+                    joining = token
+                    native("sdkJoin", token, {
+                        put("liveId", liveId)
+                        put("playbackMode", request.playbackMode.name)
+                        put("audienceDelta", request.deltaAudienceEvents)
+                        put("diagnosticEnabled", request.diagnostics)
+                    }) { result ->
+                        if (joining == token) joining = null
                         // join 回调仍须交公共状态机结算；released 的旧实例不能更新当前快照。
                         if (result.optBoolean("success")) {
                             currentUserId = result.optString("userId")
@@ -231,6 +241,9 @@ internal class KuiklyNativeLiveController(
 
     private fun stop() {
         generation++
+        // 只阻止迟到进房启动旧媒体，原始回执及 sdkLeave 仍由公共会话串行结算。
+        joining?.let { native("sdkInvalidateJoin", it) }
+        joining = null
         audienceListResults.value = null
         snapshots?.cancel(); snapshots = null
         preview?.release(); preview = null

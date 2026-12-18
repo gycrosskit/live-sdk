@@ -1,11 +1,19 @@
 import { AtomicPlayer, AtomicLiveController, AtomicLiveView, AtomicLiveViewType, BarrageStore,
   Barrage, BarrageType, LikeStore, LikeListener, LiveAudienceStore, LiveAudienceListener,
-  LiveListStore, LiveInfo, LiveUserInfo, LoginStore, LoginStatus,
+  LiveListStore, LiveListListener, LiveInfo, LiveUserInfo, LoginStore, LoginStatus,
   PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge, SubscriptionToken, ErrorInfo } from '@tencentcloud/atomicxcore';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { AtomicLiveControllerImpl } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicLiveControllerImpl';
 import { AtomicSeatLayout, AtomicViewListMode } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicSeatLayout';
+
+import { TrtcAudience } from './TrtcAudience';
+
+export enum LivePlaybackMode {
+  AUTO = 'AUTO',
+  TRTC = 'TRTC',
+  ATOMIC_PLAYER = 'ATOMIC_PLAYER'
+}
 
 export interface LiveNativeEvent {
   type: string;
@@ -38,6 +46,8 @@ export interface LiveMessage {
 class LiveAccountObserver {}
 export interface LivePictureInPictureOwner { restorePictureInPicture(): Promise<void>; }
 interface LivePictureInPictureObserver { changed: (enabled: boolean) => void; closed: () => void; }
+interface LivePlayerStatistics { videoFps?: number; }
+interface LivePlayerStateEvent { property?: string; playbackStatus?: number; statistics?: LivePlayerStatistics; }
 interface LivePlayerEngineEvent { type?: string; code?: number; message?: string; }
 
 /** 串行执行原生 SDK 操作；commonMain 仍负责观看排队和超时。 */
@@ -325,8 +335,15 @@ export class NativeLiveSession {
   readonly generation: number;
   readonly preview: boolean;
   private emit: (event: LiveNativeEvent) => void;
-  readonly player: AtomicPlayer;
-  readonly view: AtomicLiveView;
+  readonly player: AtomicPlayer | null;
+  readonly view: AtomicLiveView | null;
+  readonly trtc: TrtcAudience | null;
+  private route: LivePlaybackMode;
+  private readonly routeChanged: (route: LivePlaybackMode) => void;
+  private readonly context?: common.Context;
+  private liveEvents: LiveListListener | null = null;
+  private playerStopped: boolean = false;
+  private selecting: boolean = false;
   readonly audienceRenderer: AudienceRenderController | null;
   closed: boolean = false;
   info: LiveInfo | null = null;
@@ -359,13 +376,15 @@ export class NativeLiveSession {
   private audienceListener: LiveAudienceListener = new LiveAudienceListener();
   private previewListener: PlayerListener | null = null;
   private playerEventToken: SubscriptionToken | null = null;
+  private playerStateToken: SubscriptionToken | null = null;
   private readonly diagnosticInstanceId: string;
   private diagnosticGeneration: number = 0;
   private readonly diagnosticEnabled: boolean;
 
   constructor(liveId: string, generation: number, preview: boolean, emit: (event: LiveNativeEvent) => void,
     stopPresentation: () => Promise<void> = async () => {}, audienceDelta: boolean = false,
-    diagnosticEnabled: boolean = false) {
+    diagnosticEnabled: boolean = false, mode: LivePlaybackMode = LivePlaybackMode.AUTO,
+    context?: common.Context, routeChanged: (route: LivePlaybackMode) => void = () => {}) {
     this.diagnosticEnabled = diagnosticEnabled;
     this.diagnosticInstanceId = diagnosticEnabled ? util.generateRandomUUID(true) : '';
     this.liveId = liveId;
@@ -375,11 +394,22 @@ export class NativeLiveSession {
     this.stopPresentation = stopPresentation;
     this.audienceDelta = audienceDelta;
     this.audienceSubscribed = !audienceDelta;
-    this.player = new AtomicPlayer();
-    this.audienceRenderer = preview ? null : new AudienceRenderController(AtomicLiveViewType.playView, () => this.outputBound());
-    this.view = new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
-    this.player.setView(this.view);
-    this.player.setVolume(preview ? 0 : 100);
+    this.context = context;
+    this.routeChanged = routeChanged;
+    this.route = preview ? LivePlaybackMode.ATOMIC_PLAYER : mode;
+    this.trtc = this.route === LivePlaybackMode.ATOMIC_PLAYER ? null : new TrtcAudience(
+      () => this.valid() && !this.channelEnded && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
+      () => this.selectRoute(true), () => this.outputBound('OHOS_TRTC'), code => {
+        if (this.route === LivePlaybackMode.TRTC) this.playbackError(code);
+      });
+    this.player = this.route === LivePlaybackMode.TRTC ? null : new AtomicPlayer();
+    this.audienceRenderer = preview || !this.player ? null :
+      new AudienceRenderController(AtomicLiveViewType.playView, () => this.outputBound());
+    this.view = this.player ? new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView)) : null;
+    if (this.player && this.view) {
+      this.player.setView(this.view);
+      if (preview) this.player.setVolume(0);
+    }
     this.likeListener.onReceiveLikesMessage = (id, count) => { if (id === liveId) this.event({ type: 'likes', count: count }); };
     this.audienceListener.onOwnerJoined = (user) => this.memberChanged(user, true);
     this.audienceListener.onOwnerLeft = (user) => this.memberChanged(user, false);
@@ -402,22 +432,42 @@ export class NativeLiveSession {
   }
 
   private onPlayerEngineEvent(liveId: string, payload: string): void {
-    if (liveId !== this.liveId || !this.valid()) return;
+    if (liveId !== this.liveId || !this.valid() || this.channelEnded || this.playerStopped || this.selecting) return;
     let event: LivePlayerEngineEvent;
     try { event = JSON.parse(payload) as LivePlayerEngineEvent; } catch (_) { return; }
     if (!event || typeof event !== 'object') return;
     const message = typeof event.message === 'string' ? event.message : '';
+    // 共享进房的终态来自 LiveListStore，探测播放器的失败不能中断另一条路径。
+    if (this.trtc && (event.type !== 'onPlayerError' || this.route === LivePlaybackMode.AUTO)) return;
     if (event.type === 'onLiveEnded') this.onChannelEnded('ended');
     else if (event.type === 'onKickedOut') this.onChannelEnded('kickedOut', message);
     else if (event.type === 'onPlayerError') this.event({ type: 'playbackError', state: 'FAILED',
       code: typeof event.code === 'number' ? event.code : -1, message: message });
   }
 
+  private onPlayerState(liveId: string, payload: string): void {
+    // AtomicX 5.3.6 的 getState() 丢失来源房间，其他房间的迟到状态不能决定本次播放路径。
+    if (liveId !== this.liveId || this.route !== LivePlaybackMode.AUTO || !this.valid()) return;
+    let event: LivePlayerStateEvent;
+    try { event = JSON.parse(payload) as LivePlayerStateEvent; } catch (_) { return; }
+    if (!event) return;
+    const fps = event.statistics?.videoFps;
+    if ((event.property === 'playbackStatus' && event.playbackStatus === PlayerPlaybackStatus.PLAYING) ||
+      (event.property === 'statistics' && typeof fps === 'number' && fps > 0)) this.selectRoute(false);
+  }
+
+  private removePlayerState(): void {
+    const token = this.playerStateToken;
+    this.playerStateToken = null;
+    if (token) EngineBridge.unsubscribe(token);
+  }
+
   private removePlayerEvents(): void {
+    this.removePlayerState();
     const token = this.playerEventToken;
     this.playerEventToken = null;
     if (token) EngineBridge.unsubscribe(token);
-    if (this.previewListener) this.player.removeListener(this.previewListener);
+    if (this.previewListener) this.player?.removeListener(this.previewListener);
     this.previewListener = null;
   }
 
@@ -430,21 +480,101 @@ export class NativeLiveSession {
       listener.liveEnded = () => this.onChannelEnded('ended');
       listener.kickedOut = (_reason, message) => this.onChannelEnded('kickedOut', message);
       this.previewListener = listener;
-      this.player.addListener(listener);
-    } else {
+      this.player?.addListener(listener);
+    } else if (this.trtc) {
+      this.trtc.listen(this.context);
+      const listener: LiveListListener = {};
+      listener.onLiveEnded = id => { if (id === this.liveId) this.onChannelEnded('ended'); };
+      listener.onKickedOutOfLive = (id, _reason, message) => {
+        if (id === this.liveId) this.onChannelEnded('kickedOut', message);
+      };
+      this.liveEvents = listener;
+      LiveListStore.shared().addLiveListListener(listener);
+      this.joinAttempted = true;
+      this.info = await LiveListStore.shared().joinLive(this.liveId);
+      this.joined = true;
+      if (this.info.liveID !== this.liveId || !this.info.liveOwner.userID.trim()) throw new Error('Invalid live room or owner');
+    } else if (this.player) {
       // PlayerListener 不带引擎房间 ID；正式观看按原始 ID 过滤旧房间终态。
       this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
       this.joinAttempted = true;
       await this.player.joinChannel(this.liveId);
       this.joined = true;
+      if (this.closed) throw new Error('Session released');
       this.info = await LiveListStore.shared().fetchLiveInfo(this.liveId);
     }
-    if (this.closed) { await this.close(); throw new Error('Session released'); }
+    // 在途取消先交还 join 回执，由 sdkLeave 或已排队的视图销毁负责清理。
+    if (this.closed) throw new Error('Session released');
+    if (!this.valid()) { await this.close(); throw new Error('Session released'); }
     if (this.channelEnded) throw new Error('Live channel ended while joining');
-    // preview 保持只拉流、不加入完整直播间的既有合同。
-    this.player.startPlay(`livekit://liveid=${this.liveId}`);
+    if (this.route === LivePlaybackMode.AUTO) {
+      this.playerStateToken = EngineBridge.subscribe('AtomicPlayer.stateChanged', (liveId, payload) => this.onPlayerState(liveId, payload));
+      this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
+    }
+    // AUTO 复用 joinLive，只拉流，不再 joinChannel。先启播再处理进房期间缓存的主播源。
+    this.player?.startPlay(`livekit://liveid=${this.liveId}`);
+    // startPlay 才把 liveID 绑定给音量指令，同房预览转观看需重新恢复音量。
+    this.player?.setVolume(this.preview ? 0 : 100);
+    if (this.trtc && this.info) {
+      this.trtc.subscribe(this.info.liveOwner.userID);
+      if (this.route === LivePlaybackMode.TRTC) this.trtc.enableAudio();
+    }
     // 完整观看等 common 确认 joined 后由 sdkObserve 启用，避免初始状态被提前丢弃。
     this.timer = setInterval(() => this.stateChanged(), 250);
+  }
+
+  private playbackError(code: number): void {
+    this.event({ type: 'playbackError', state: 'FAILED', code, message: 'Live playback failed' });
+  }
+
+  private stopPlayer(): void {
+    if (!this.player || this.playerStopped) return;
+    this.player.stopPlay();
+    this.playerStopped = true;
+  }
+
+  private selectRoute(trtcReady: boolean): void {
+    if (this.route !== LivePlaybackMode.AUTO || !this.valid() || this.channelEnded || !this.joined ||
+      !this.player || !this.trtc || this.selecting) return;
+    this.selecting = true;
+    try {
+      if (!trtcReady) {
+        this.route = LivePlaybackMode.ATOMIC_PLAYER;
+        this.routeChanged(this.route);
+        this.trtc.stopVideo();
+        this.removePlayerState();
+      } else {
+        this.stopPlayer();
+        this.removePlayerEvents();
+        if (!this.valid() || this.channelEnded) return;
+        this.audienceRenderer?.retire();
+        this.route = LivePlaybackMode.TRTC;
+        this.routeChanged(this.route);
+        this.trtc.enableAudio();
+      }
+    } catch (_) {
+      // 未确认停播时绝不能解静音。失败留给当前会话处理，不重试切路。
+      this.playbackError(-1);
+      return;
+    }
+    this.selecting = false;
+  }
+
+  canUsePictureInPicture(): boolean {
+    if (this.route === LivePlaybackMode.TRTC) return this.trtc?.canUsePictureInPicture() === true;
+    return this.route === LivePlaybackMode.ATOMIC_PLAYER && this.audienceRenderer?.canUsePictureInPicture() === true;
+  }
+
+  startPictureInPicture(surfaceId: string, viewId: string, onLost: () => void): void {
+    if (this.route === LivePlaybackMode.TRTC && this.trtc) this.trtc.startPictureInPicture(viewId);
+    else if (this.route === LivePlaybackMode.ATOMIC_PLAYER && this.audienceRenderer) {
+      this.audienceRenderer.startPictureInPicture(surfaceId, onLost);
+    } else throw new Error('Picture in picture is not ready');
+  }
+
+  stopPictureInPicture(surfaceId: string, viewId: string): void {
+    if (this.route === LivePlaybackMode.TRTC) this.trtc?.stopPictureInPicture(viewId);
+    else this.audienceRenderer?.stopPictureInPicture(surfaceId);
   }
 
   observe(): void {
@@ -486,12 +616,12 @@ export class NativeLiveSession {
       this.audience(requestId, revision);
     });
   }
-  private outputBound(): void {
+  private outputBound(source: string = 'OHOS_ATOMIC_PLAYER'): void {
     if (!this.valid() || !this.diagnosticEnabled) return;
     const generation = ++this.diagnosticGeneration;
-    this.diagnostic('RENDER_BOUND', 'OBSERVED', 'OHOS_ATOMIC_PLAYER', generation);
-    // AtomicX 5.3.6 没有可归属当前输出的首帧证据，playing 不能代替首帧。
-    this.diagnostic('FIRST_FRAME', 'UNAVAILABLE', 'OHOS_ATOMIC_PLAYER', generation);
+    this.diagnostic('RENDER_BOUND', 'OBSERVED', source, generation);
+    // 播放器状态和探测流首帧均不能证明当前输出已经呈现。
+    this.diagnostic('FIRST_FRAME', 'UNAVAILABLE', source, generation);
   }
   private diagnostic(kind: string, state: string, source: string, generation: number,
     operationId?: string, code?: number): void {
@@ -629,7 +759,7 @@ export class NativeLiveSession {
     if (this.closed) return;
     if (!this.valid()) { this.emit({ type: 'visibility', ready: false }); return; }
     if (this.preview) {
-      const state = this.player.getState().playbackStatus;
+      const state = this.player?.getState().playbackStatus;
       const name = state === PlayerPlaybackStatus.PLAYING ? 'PLAYING' : 'LOADING';
       if (name !== this.lastState) { this.lastState = name; this.event({ type: 'previewState', state: name }); }
     } else if (this.audienceStore && this.barrage) {
@@ -666,7 +796,8 @@ export class NativeLiveSession {
     // PiP 必须在共享房间退出前收尾，包括账号 logout 触发的直接会话释放。
     try { await this.stopPresentation(); } catch (_) { cleanupFailed = true; }
     const cleanup: Array<() => void> = [
-      () => this.removePlayerEvents(), () => this.player.stopPlay(),
+      () => this.removePlayerEvents(), () => this.stopPlayer(), () => this.trtc?.detach(),
+      () => { if (this.liveEvents) LiveListStore.shared().removeLiveListListener(this.liveEvents); },
       () => this.barrage?.barrageState.messageList.unregisterDataChangeListener(this.messageChanges),
       () => { if (!this.audienceDelta) this.audienceStore?.liveAudienceState.audienceList.unregisterDataChangeListener(this.audienceChanges); },
       () => this.audienceStore?.removeLiveAudienceListener(this.audienceListener),
@@ -674,8 +805,14 @@ export class NativeLiveSession {
     ];
     cleanup.forEach(action => { try { action(); } catch (_) { cleanupFailed = true; } });
     try {
-      // 公开 API 调用返回即完成本地退出流程，SDK 自行处理频道及其 Store。
-      if (this.joinAttempted) this.player.leaveChannel();
+      try {
+        if (this.joinAttempted) {
+          if (this.trtc) await LiveListStore.shared().leaveLive();
+          else this.player?.leaveChannel();
+        }
+      } finally {
+        this.trtc?.restoreReceiveMode();
+      }
       if (cleanupFailed) throw new Error('SDK cleanup failed');
     } finally {
       this.joined = false;

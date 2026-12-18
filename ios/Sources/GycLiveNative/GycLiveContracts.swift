@@ -1,5 +1,15 @@
 import UIKit
 
+/// 完整观看的播放路径。预览始终使用静音 AtomicPlayer。
+public enum GycLivePlaybackMode: String {
+    /// 一次业务进房，同时启动播放器与主播视频探测，先出画的路径接管。
+    case auto = "AUTO"
+    /// 只通过业务进房的共享 TRTC 订阅房主主流。
+    case trtc = "TRTC"
+    /// 仅使用 AtomicPlayer 进频道并播放。
+    case atomicPlayer = "ATOMIC_PLAYER"
+}
+
 /// 原生操作回执；SDK 错误只交给宿主，不直接展示原始文案。
 public protocol GycLiveOperationCallback {
     /// Main 上完成操作；观看清理成功不等于注销了借用的 SDK 账号。
@@ -44,7 +54,7 @@ public protocol GycAudiencePlayerObserver {
     /// 已进房会话的播放错误，不能据此推断关播。
     /// - Parameter code: SDK 错误码，不携带原始错误文案。
     func onPlaybackError(code: Int32)
-    /// 进房成功后独立查询的房间与主播信息，查询失败不影响观看。
+    /// 进房回执或进房后的独立查询返回的房间与主播信息。
     /// - Parameter roomId: 腾讯直播间 ID。
     /// - Parameter liveName: 直播名称，可为空。
     /// - Parameter notice: 直播公告，可为空。

@@ -35,6 +35,25 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [28], manifest = Config.NONE, shadows = [ShadowLiveAudienceSession::class, ShadowLivePreviewSession::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class KuiklyLiveLifecycleTest {
+    @Test fun changingPlaybackModeReplacesOnlyTheAudienceSession() = withHost { parent, view, _ ->
+        view.setProp("room", """{"liveId":"room"}""")
+        parent.addView(view)
+        idleMain()
+        val first = ShadowLiveAudienceSession.created.single()
+        assertEquals(LivePlaybackMode.AUTO, first.mode)
+        view.setProp("room", """{"liveId":"room","playbackMode":"unknown"}""")
+        idleMain()
+        assertFalse(first.released)
+        for (mode in listOf(LivePlaybackMode.TRTC, LivePlaybackMode.ATOMIC_PLAYER)) {
+            val previous = ShadowLiveAudienceSession.created.last()
+            view.setProp("room", """{"liveId":"room","playbackMode":"$mode"}""")
+            idleMain()
+            assertTrue(previous.released)
+            assertEquals(mode, ShadowLiveAudienceSession.created.last().mode)
+        }
+        assertEquals(3, ShadowLiveAudienceSession.created.size)
+    }
+
     @Test fun previewStartsOnlyTheLatestRoomAfterItsVideoChildrenAttach() = withHost { parent, view, lifecycle ->
         view.setProp("room", previewRoom("old"))
         view.setProp("room", previewRoom("current"))
@@ -333,7 +352,9 @@ class ShadowLiveAudienceSession {
     var released = false
         private set
 
-    @Implementation fun __constructor__(context: Context, liveId: String, callbacks: LivePlaybackCallbacks, reporter: LiveLikeReporter) {
+    lateinit var mode: LivePlaybackMode
+    @Implementation fun __constructor__(context: Context, liveId: String, callbacks: LivePlaybackCallbacks, reporter: LiveLikeReporter, playbackMode: LivePlaybackMode) {
+        mode = playbackMode
         view = FrameLayout(context)
         this.reporter = reporter
         latest = this

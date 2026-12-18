@@ -84,6 +84,20 @@ final class RendererTests: XCTestCase {
         view.hrv_removeFromSuperview()
     }
 
+    func testPlaybackModeChangeDropsOnlyAudienceBacklog() {
+        let view = GycLiveRendererView(frame: .zero)
+        var controller: Controller!
+        view.controllerFactory = { controller = Controller(emit: $0); return controller }
+        room(view, "same")
+        controller.emit(#"{"index":0}"#)
+        view.hrv_setProp(withKey: "room", propValue: #"{"liveId":"same","playbackMode":"TRTC"}"#)
+        controller.emit(#"{"index":1}"#)
+        var received = [Int]()
+        bind(view) { received.append($0["index"] as? Int ?? -1) }
+        XCTAssertEqual(received, [1])
+        view.hrv_removeFromSuperview()
+    }
+
     func testCommandsVisibilityAndDestroyShareOneController() {
         let view = GycLiveRendererView(frame: .zero)
         var controllers: [Controller] = []
