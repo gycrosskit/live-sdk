@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T08:49:25Z",
-  "updated_at": "2026-12-18T06:58:01Z",
+  "updated_at": "2026-12-18T07:00:04Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -47,9 +47,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "d33e1d846a2739863a42118f7f87aeebec3a83491c7469cb556a5904b1fe6b70",
-      "size": 76615,
-      "normalized_sha256": "d33e1d846a2739863a42118f7f87aeebec3a83491c7469cb556a5904b1fe6b70"
+      "sha256": "acc842aba7baa5fda6f6e493b7985821b49eb25d80fe65efd48acba08b803ddf",
+      "size": 77110,
+      "normalized_sha256": "acc842aba7baa5fda6f6e493b7985821b49eb25d80fe65efd48acba08b803ddf"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -322,9 +322,9 @@
     },
     "live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt": {
       "role": "index",
-      "sha256": "2d02f10f0a519cdecb112327a8ccca07d184556e583ec43380674c3b9c13f00d",
-      "size": 26257,
-      "normalized_sha256": "2d02f10f0a519cdecb112327a8ccca07d184556e583ec43380674c3b9c13f00d"
+      "sha256": "dfc620a897c6359e56287a1e052be0927cf9c30d27903dc3772e3a889acbe30d",
+      "size": 26403,
+      "normalized_sha256": "dfc620a897c6359e56287a1e052be0927cf9c30d27903dc3772e3a889acbe30d"
     },
     "live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicLikeController.kt": {
       "role": "index",
@@ -1009,6 +1009,12 @@
       "sha256": "a0dc5509b7b11da28cf282a3410edcc3625a8a1319da7ea173d50d209ee36b5b",
       "size": 297,
       "normalized_sha256": "a0dc5509b7b11da28cf282a3410edcc3625a8a1319da7ea173d50d209ee36b5b"
+    },
+    "verification/consumer/src/androidMain/kotlin/io/github/gycrosskit/liveconsumer/AudienceConsumer.kt": {
+      "role": "index",
+      "sha256": "a15c618d78acc75790f38bead32ededbf38c0574d906744f029887d2c10c1722",
+      "size": 426,
+      "normalized_sha256": "a15c618d78acc75790f38bead32ededbf38c0574d906744f029887d2c10c1722"
     },
     "verification/consumer/src/androidMain/kotlin/io/github/gycrosskit/liveconsumer/LiveImConsumer.kt": {
       "role": "index",

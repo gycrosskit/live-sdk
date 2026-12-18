@@ -42,13 +42,16 @@ import kotlinx.coroutines.launch
  * @param playbackMode 当前会话固定的播放方式，默认使用 AUTO。
  * @param likeReporter SDK 成功的点赞批次上报，回调不执行阻塞任务。
  */
-class AtomicAudienceView @JvmOverloads constructor(
+class AtomicAudienceView(
     private val context: Context,
     private val liveId: String,
     private val listener: AtomicAudienceListener,
     likeReporter: LiveLikeReporter,
-    private val playbackMode: LivePlaybackMode = LivePlaybackMode.AUTO,
+    private val playbackMode: LivePlaybackMode,
 ) : LiveAudienceCommands {
+    constructor(context: Context, liveId: String, listener: AtomicAudienceListener, likeReporter: LiveLikeReporter) :
+        this(context, liveId, listener, likeReporter, LivePlaybackMode.AUTO)
+
     private val diagnostics = LiveDiagnosticEmitter { if (interactionStoresReleased) null else listener as? LiveDiagnosticObserver }
     // 会话资源：所有 AtomicX Store 和回调都限定在本实例生命周期内。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
