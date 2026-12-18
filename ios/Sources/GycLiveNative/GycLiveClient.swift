@@ -175,7 +175,7 @@ public final class GycLiveClient: NSObject {
             self.audienceObserver = observer
 
             let generation = self.audienceGeneration
-            self.roomTransition.join(generation: generation, start: { [weak self = self] in
+            self.roomTransition.join(generation: generation, sharedStore: playbackMode != .atomicPlayer, start: { [weak self = self] in
                 if let playerView = coreView as? AtomicLiveView {
                     self?.joinAudience(liveId: liveId, view: playerView, generation: generation)
                 } else {
@@ -264,7 +264,7 @@ public final class GycLiveClient: NSObject {
         }
     }
 
-    /// 只释放当前观看 View。共享模式等待离房回执或超时，独立播放器等待本地离频道调用返回。
+    /// 只释放当前观看 View。共享模式等待离房回执或已确认的注销，独立播放器等待本地离频道调用返回。
     /// - Parameter view: 待释放 UIView，以对象身份核验当前实例归属。
     /// - Parameter callback: Main 通知本地释放完成。
     public func releaseAudienceView(view: UIView, callback: GycLiveOperationCallback) {

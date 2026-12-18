@@ -1,7 +1,6 @@
 import Foundation
 
-/// LiveListStore 的进离房不接收会话令牌。先有界结算旧操作，再提交下一次进房。
-/// 超时后只隔离本地旧代次；SDK 没有取消接口，无法确认厂商内部旧操作已经停止。
+/// LiveListStore 不接收会话令牌，也无法取消。超时仅通知失败，旧操作结算前不能复用共享房间。
 final class LiveAudienceRoomTransition {
     typealias Completion = (Int?, String?) -> Void
 
@@ -11,13 +10,13 @@ final class LiveAudienceRoomTransition {
 
     private struct Join {
         let generation: Int
+        let sharedStore: Bool
         let start: () -> Void
         let fail: (Int, String) -> Void
     }
 
     private let leave: @MainActor (@escaping Completion) -> Void
     private let joinTimeout: UInt64
-    private let leaveTimeout: UInt64
     private var phase: Phase = .idle
     private var requested: Join?
     private var activeJoinFailure: ((Int, String) -> Void)?
@@ -26,11 +25,9 @@ final class LiveAudienceRoomTransition {
 
     init(
         joinTimeout: UInt64 = 20_000_000_000,
-        leaveTimeout: UInt64 = 8_000_000_000,
         leave: @escaping @MainActor (@escaping Completion) -> Void
     ) {
         self.joinTimeout = joinTimeout
-        self.leaveTimeout = leaveTimeout
         self.leave = leave
     }
 
@@ -58,8 +55,8 @@ final class LiveAudienceRoomTransition {
     }
 
     @MainActor
-    func join(generation: Int, start: @escaping () -> Void, fail: @escaping (Int, String) -> Void) {
-        requested = Join(generation: generation, start: start, fail: fail)
+    func join(generation: Int, sharedStore: Bool = false, start: @escaping () -> Void, fail: @escaping (Int, String) -> Void) {
+        requested = Join(generation: generation, sharedStore: sharedStore, start: start, fail: fail)
         switch phase {
         case .idle: startRequestedJoin()
         case .joined(let owner): startLeave(owner)
@@ -123,13 +120,13 @@ final class LiveAudienceRoomTransition {
         activeJoinFailure = requested.fail
         let generation = requested.generation
         phase = .joining(generation)
-        armTimeout(joinTimeout) { [weak self] in
+        armTimeout(joinTimeout) { [weak self, sharedStore = requested.sharedStore] in
             guard let self, case .joining(let owner) = self.phase,
                   owner == generation else { return }
             let fail = self.activeJoinFailure
             self.activeJoinFailure = nil
-            // join 已过期限才尝试一次离房；迟到 join 回执不再重复调用全局 leave。
-            self.startLeave(owner)
+            // 独立播放器可直接离频道。共享进房即使超时，也要由 finishJoin 在回执后发起离房。
+            if !sharedStore { self.startLeave(owner) }
             fail?(-20_002, "Tencent live join timed out")
         }
         requested.start()
@@ -139,9 +136,7 @@ final class LiveAudienceRoomTransition {
     private func startLeave(_ generation: Int) {
         if case .leaving = phase { return }
         phase = .leaving(generation)
-        armTimeout(leaveTimeout) { [weak self] in
-            self?.finishLeave(generation, code: -1, message: "Tencent live leave timed out")
-        }
+        // KMP 负责离房超时告警。只有实际回执或已确认的注销才能交付 release。
         leave { [weak self] code, message in
             LiveMainThread.run {
                 self?.finishLeave(generation, code: code, message: message)

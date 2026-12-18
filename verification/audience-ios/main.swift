@@ -489,23 +489,29 @@ MainActor.assumeIsolated {
 
 MainActor.assumeIsolated {
     var callbacks: [LiveAudienceRoomTransition.Completion] = []
-    let transition = LiveAudienceRoomTransition(leaveTimeout: 1_000_000) { callbacks.append($0) }
+    let transition = LiveAudienceRoomTransition(joinTimeout: 1_000_000) { callbacks.append($0) }
     var results: [Int] = []
-    for generation in [1, 2] {
-        transition.join(generation: generation, start: {}, fail: { _, _ in assertionFailure() })
-        assert(transition.finishJoin(generation))
-        transition.release { code, _ in results.append(code ?? 0) }
-        if generation == 1 {
-            drain()
-            assert(results == [-1])
-        } else {
-            callbacks[0](nil, nil)
-            assert(results == [-1])
-            callbacks[1](-9, "failed")
-            assert(results == [-1, -9])
-        }
-    }
-    print("Shared leave: timeout, stale success and explicit failure isolation: PASS")
+    var started: [Int] = []
+    transition.join(generation: 1, sharedStore: true, start: { started.append(1) },
+                    fail: { code, _ in results.append(code) })
+    drain()
+    assert(results == [-20_002] && callbacks.isEmpty && transition.owns(1))
+    transition.release { code, _ in results.append(code ?? 0) }
+    transition.join(generation: 2, sharedStore: true, start: { started.append(2) }, fail: { _, _ in assertionFailure() })
+    assert(!transition.finishJoin(1) && callbacks.count == 1)
+    transition.waitForRelease { code, _ in results.append(code ?? 0) }
+    drain()
+    assert(started == [1] && results == [-20_002] && transition.owns(1))
+    callbacks[0](-9, "failed")
+    assert(results == [-20_002, -9, -9] && started == [1, 2] && transition.finishJoin(2))
+    transition.release { code, _ in results.append(code ?? 0) }
+    callbacks[0](nil, nil)
+    assert(transition.owns(2) && results.count == 3)
+    transition.resetAfterLogout()
+    transition.join(generation: 3, sharedStore: true, start: { started.append(3) }, fail: { _, _ in assertionFailure() })
+    callbacks[1](nil, nil)
+    assert(transition.finishJoin(3) && results == [-20_002, -9, -9, 0])
+    print("Shared join timeout and leave: wait for SDK settlement, duplicate release and logout isolation: PASS")
 }
 
 MainActor.assumeIsolated {

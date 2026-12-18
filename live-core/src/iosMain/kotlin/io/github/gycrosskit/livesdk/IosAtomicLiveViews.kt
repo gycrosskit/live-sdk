@@ -173,8 +173,8 @@ class IosAtomicAudienceView(
             nativeHost?.let(::mount)
         },
         leave = ::leaveLive,
-        // 新原生桥有自己的进离房超时和代次隔离，不能在它完成清理前放行下一场或预览。
-        awaitStoreCallbackAfterTimeout = bridge is IosLivePlaybackModeBridge,
+        // 旧桥默认入口也可能使用新版 Pod 的共享房间，超时后仍须等待原生清理回执。
+        awaitStoreCallbackAfterTimeout = true,
     )
 
     private val observer = object : IosAudiencePlayerObserver, IosAudienceCountObserver, AtomicPlaybackErrorObserver {

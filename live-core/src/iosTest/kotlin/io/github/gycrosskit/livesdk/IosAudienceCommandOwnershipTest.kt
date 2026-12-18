@@ -37,6 +37,7 @@ class IosAudienceCommandOwnershipTest {
         second.mount(UIView())
         try {
             first.release()
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS + 1)
             assertEquals(listOf(LivePlaybackMode.AUTO), bridge.modes)
             bridge.completeLeave()
             assertEquals(listOf(LivePlaybackMode.AUTO, LivePlaybackMode.ATOMIC_PLAYER), bridge.modes)
@@ -95,6 +96,7 @@ class IosAudienceCommandOwnershipTest {
             oldObserver.onJoinSucceeded()
             assertTrue(bridge.isLeaving, "Swift must see release before onJoinSucceeded returns")
             assertEquals(0, joins)
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS + 1)
             assertEquals(listOf("A"), bridge.created)
             bridge.completeLeave()
             assertEquals(listOf("A", "A"), bridge.created)
