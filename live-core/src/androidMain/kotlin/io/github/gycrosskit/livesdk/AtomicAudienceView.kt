@@ -15,6 +15,9 @@ import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfo
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfoCompletionHandler
+import io.trtc.tuikit.atomicxcore.api.live.LiveEndedReason
+import io.trtc.tuikit.atomicxcore.api.live.LiveKickedOutReason
+import io.trtc.tuikit.atomicxcore.api.live.LiveListListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveListStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveUserInfo
 import kotlinx.coroutines.CoroutineScope
@@ -30,12 +33,13 @@ import kotlinx.coroutines.launch
 /**
  * AtomicX 观看端会话与原生播放器入口。
  *
- * 本类只管理腾讯会话、Store 和 SDK `AtomicPlayer` 生命周期；直播间操作层 UI 由宿主绘制。
+ * 本类只管理腾讯会话、Store 和 媒体订阅生命周期；直播间操作层 UI 由宿主绘制。
  * 类本身不继承 Android View，原生视频容器由宿主挂载。
  *
  * @param context 当前页面 Context，在实例存活期间持有。
  * @param liveId 当前实例的腾讯房间 ID，不跨房间复用。
  * @param listener Main 观看事件监听，释放后不再交付有效会话事件。
+ * @param playbackMode 当前会话固定的播放方式，默认使用 AUTO。
  * @param likeReporter SDK 成功的点赞批次上报，回调不执行阻塞任务。
  */
 class AtomicAudienceView(
@@ -43,7 +47,11 @@ class AtomicAudienceView(
     private val liveId: String,
     private val listener: AtomicAudienceListener,
     likeReporter: LiveLikeReporter,
+    private val playbackMode: LivePlaybackMode,
 ) : LiveAudienceCommands {
+    constructor(context: Context, liveId: String, listener: AtomicAudienceListener, likeReporter: LiveLikeReporter) :
+        this(context, liveId, listener, likeReporter, LivePlaybackMode.AUTO)
+
     private val diagnostics = LiveDiagnosticEmitter { if (interactionStoresReleased) null else listener as? LiveDiagnosticObserver }
     // 会话资源：所有 AtomicX Store 和回调都限定在本实例生命周期内。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,6 +86,23 @@ class AtomicAudienceView(
     private var audienceStore: LiveAudienceStore? = null
     private var interactionStoresReleased = false
     private var joinRequested = false
+    private var sharedPlayback: AndroidSharedPlayback? = null
+    private val roomEvents = object : LiveListListener() {
+        override fun onLiveEnded(liveID: String, reason: LiveEndedReason, message: String) = post {
+            if (!interactionStoresReleased && liveID == liveId) session.liveEnded(message)
+        }
+
+        override fun onKickedOutOfLive(liveID: String, reason: LiveKickedOutReason, message: String) = post {
+            if (!interactionStoresReleased && liveID == liveId) kickedOut()
+        }
+    }
+
+    private fun kickedOut() {
+        releaseRoomResources()
+        session.release()
+        listener.onKickedOut()
+    }
+
     private var stopObservingPlayer: (() -> Unit)? = null
     private val renderAttachment = object : android.view.View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: android.view.View) {
@@ -100,9 +125,7 @@ class AtomicAudienceView(
                     AtomicAudienceRuntimeRegistry.warning(
                         "AtomicX 当前观众被移出直播间，liveId=$liveId, reason=${event.optInt("reason", -1)}",
                     )
-                    releaseRoomResources()
-                    session.release()
-                    listener.onKickedOut()
+                    kickedOut()
                 }
             }
         }
@@ -168,7 +191,7 @@ class AtomicAudienceView(
         },
         join = ::joinLive,
         leave = ::leaveLive,
-        // joinChannel 超时后仍等待该回执，防止尚未结束的旧 join 改写共享播放器。
+        // 超时后仍等 SDK 结算，防止旧 join 或 leave 改写下一房的共享状态。
         awaitStoreCallbackAfterTimeout = true,
     )
 
@@ -225,6 +248,47 @@ class AtomicAudienceView(
     }
 
     private fun joinLive() {
+        if (playbackMode == LivePlaybackMode.ATOMIC_PLAYER) {
+            joinChannel()
+            return
+        }
+        val media = AndroidSharedPlayback(container, renderAttachment, playbackMode, diagnostics::bound) { code ->
+            if (session.isJoined) (listener as? AtomicPlaybackErrorObserver)?.onPlaybackError(code)
+        }
+        sharedPlayback = media
+        media.prepare()
+        liveListStore.addLiveListListener(roomEvents)
+        // joinLive 已占用房间会话。再 joinChannel 会导致退出时两路争抢同一会话。
+        joinRequested = true
+        liveListStore.joinLive(liveId, object : LiveInfoCompletionHandler {
+            override fun onSuccess(liveInfo: LiveInfo) = post {
+                if (interactionStoresReleased || session.isJoined) {
+                    session.joined()
+                    return@post
+                }
+                val owner = liveInfo.liveOwner.userID.orEmpty()
+                if (liveInfo.liveID != liveId || owner.isBlank()) {
+                    session.joinFailed(ERROR_ATOMIC_JOIN_INVOCATION, context.getString(R.string.atomic_audience_join_failed))
+                    return@post
+                }
+                try {
+                    media.start(liveId, owner)
+                } catch (error: RuntimeException) {
+                    AtomicAudienceRuntimeRegistry.warning("直播媒体启动失败", error)
+                    session.joinFailed(ERROR_ATOMIC_JOIN_INVOCATION, context.getString(R.string.atomic_audience_join_failed))
+                    return@post
+                }
+                session.joined {
+                    bindInteractionStores()
+                    updateLiveInfo(liveInfo)
+                }
+            }
+
+            override fun onFailure(code: Int, desc: String) = post { session.joinFailed(code, desc) }
+        })
+    }
+
+    private fun joinChannel() {
         AndroidAtomicPlayback.renderer.attach(container, renderAttachment)
         observePlayerEvents()
         joinRequested = true
@@ -447,10 +511,17 @@ class AtomicAudienceView(
         }
     }
 
-    /** leaveChannel 是无回调调用；这里结束的是本地离房流程。 */
+    /** 共享房间必须等 leaveLive 回执。只有独立播放器频道没有离房回调。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
         if (joinRequested) {
             joinRequested = false
+            if (playbackMode != LivePlaybackMode.ATOMIC_PLAYER) {
+                liveListStore.leaveLive(object : CompletionHandler {
+                    override fun onSuccess() = post { onFinished(true, 0, "") }
+                    override fun onFailure(code: Int, desc: String) = post { onFinished(false, code, desc) }
+                })
+                return
+            }
             try {
                 player.stopPlay()
             } finally {
@@ -466,7 +537,14 @@ class AtomicAudienceView(
         interactionStoresReleased = true
         stopObservingPlayer?.invoke()
         stopObservingPlayer = null
-        AndroidAtomicPlayback.renderer.detach(container, renderAttachment)
+        if (playbackMode == LivePlaybackMode.ATOMIC_PLAYER) {
+            AndroidAtomicPlayback.renderer.detach(container, renderAttachment)
+        }
+        sharedPlayback?.let {
+            liveListStore.removeLiveListListener(roomEvents)
+            it.close()
+            sharedPlayback = null
+        }
         scope.cancel()
         audienceStore?.removeLiveAudienceListener(liveAudienceListener)
         audienceStore = null

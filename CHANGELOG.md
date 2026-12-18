@@ -1,6 +1,11 @@
 # 更新记录
 
-## 2.0.0（Maven / iOS Git Pod / OHPM，发布候选）
+## 2.1.0（Maven / iOS Git Pod / OHPM）
+
+- 三端完整观看新增 `LivePlaybackMode`。旧入口默认 `AUTO`，也可指定 `ATOMIC_PLAYER` 或 `TRTC`。同房更换模式会重建观看会话，预览不受影响。
+- 自动模式只调用一次 `joinLive`，立即拉流并验证房主主视频。选中 TRTC 后先停播放器，再打开主播音频。使用新模式时需同步升级 Maven 和对应的原生 Pod 或 HAR，见[接入指南](docs/接入指南.md#选择播放方式)。
+
+## 2.0.0（Maven / iOS Git Pod / OHPM）
 
 从 1.x 升级时，按[接入指南](docs/接入指南.md#ios-renderer-接入)同步原生标签和 AtomicXCore 安装来源，移除宿主对旧版腾讯依赖的固定声明。
 

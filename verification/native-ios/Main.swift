@@ -77,6 +77,10 @@ final class NativeConsumerApp: UIResponder, UIApplicationDelegate {
         _ = client.enableBackgroundPictureInPicture(wideContent: true) { _ in }
         client.disableBackgroundPictureInPicture()
         client.releaseAudienceView(view: audience, callback: callbacks)
+        for mode in [GycLivePlaybackMode.auto, .trtc, .atomicPlayer] {
+            let view = client.makeAudienceView(liveId: "consumer-room", playbackMode: mode, observer: callbacks)
+            client.releaseAudienceView(view: view, callback: callbacks)
+        }
         client.disconnectLiveIm()
         client.logout(callback: callbacks)
     }

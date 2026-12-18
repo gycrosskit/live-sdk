@@ -178,7 +178,7 @@ class GycLiveView internal constructor(
             preview?.update(request.active, lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true)
         } else if (audience == null && request.active) {
             val token = ++generation
-            val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks({ room?.diagnostics == true }) { if (token == generation) emit(it) }, likeReporter)
+            val player = AndroidLiveAudienceSession(context, request.liveId, kuiklyLiveCallbacks({ room?.diagnostics == true }) { if (token == generation) emit(it) }, likeReporter, request.playbackMode)
             audience = player
             if (request.deltaAudienceEvents) player.setAudienceListRequest(audienceRequest.value)
             addView(player.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))

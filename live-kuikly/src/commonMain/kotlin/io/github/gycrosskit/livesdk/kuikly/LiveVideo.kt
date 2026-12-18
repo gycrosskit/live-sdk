@@ -10,6 +10,7 @@ import com.tencent.kuikly.compose.ui.Modifier
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 import io.github.gycrosskit.livesdk.KuiklyLiveView
 import io.github.gycrosskit.livesdk.LiveLikeReporter
+import io.github.gycrosskit.livesdk.LivePlaybackMode
 
 /**
  * 三端 KuiklyCompose 视频入口，复用现有观看/预览会话；宿主先注册 GycLiveView 并准备账号。
@@ -26,6 +27,21 @@ fun LiveVideo(
     onEvent: (JSONObject) -> Unit = {},
     onController: (KuiklyLiveView?) -> Unit = {},
 ) = LiveVideo(liveId, preview, active, modifier, onEvent, onController, LiveLikeReporter.None)
+
+/** 显式选择完整观看方式。模式变更会结算旧会话；未指定时由 SDK 使用 AUTO。 */
+@Composable
+fun LiveVideo(
+    liveId: String,
+    playbackMode: LivePlaybackMode,
+    preview: Boolean = false,
+    active: Boolean = true,
+    modifier: Modifier = Modifier,
+    onEvent: (JSONObject) -> Unit = {},
+    onController: (KuiklyLiveView?) -> Unit = {},
+    likeReporter: LiveLikeReporter = LiveLikeReporter.None,
+    roomExtras: Map<String, String> = emptyMap(),
+) = LiveVideo(liveId, preview, active, modifier, onEvent, onController, likeReporter,
+    roomExtras + ("playbackMode" to playbackMode.name))
 
 /**
  * 需要业务注入的同一视频入口，保留原六参数入口供已有消费者使用。

@@ -18,9 +18,10 @@ internal class AndroidAtomicPlayerEvents {
     fun observe(
         liveId: String,
         onStatus: ((PlayerPlaybackStatus) -> Unit)? = null,
+        onReady: (() -> Unit)? = null,
         onEvent: (JSONObject) -> Unit,
     ): () -> Unit {
-        val observer = Observer(liveId, onStatus, onEvent)
+        val observer = Observer(liveId, onStatus, onReady, onEvent)
         current = observer
         return { if (current === observer) current = null }
     }
@@ -29,32 +30,51 @@ internal class AndroidAtomicPlayerEvents {
 
     fun dispatchState(liveId: String, payload: String) = deliver(liveId, payload, state = true)
 
+    /** TRTC 首帧与播放器通知可能在 Main 排队。只采信当前观察者收到的本房事件。 */
+    val ready: Boolean get() = current?.ready == true
+
     private fun deliver(liveId: String, payload: String, state: Boolean) {
         val observer = current ?: return
         if (observer.liveId != liveId) return
-        if (state && (observer.onStatus == null || "playbackStatus" !in payload)) return
-        AtomicMainThread.post {
-            if (current !== observer) return@post
-            val event = try {
-                JSONObject(payload)
-            } catch (_: JSONException) {
-                return@post
-            }
-            if (!state) {
-                observer.onEvent(event)
-            } else if (event.optString("property") == "playbackStatus") {
+        if (state && (observer.onReady == null || observer.ready) &&
+            (observer.onStatus == null || "playbackStatus" !in payload)) return
+        val event = try {
+            JSONObject(payload)
+        } catch (_: JSONException) {
+            return
+        }
+        if (!state) {
+            AtomicMainThread.post { if (current === observer) observer.onEvent(event) }
+            return
+        }
+        val status = when (event.optString("property")) {
+            "playbackStatus" -> {
                 val value = event.optInt("playbackStatus", -1)
-                val status = PlayerPlaybackStatus.entries.firstOrNull { it.value == value } ?: return@post
-                observer.onStatus?.invoke(status)
+                PlayerPlaybackStatus.entries.firstOrNull { it.value == value } ?: return
             }
+            "statistics" -> {
+                if ((event.optJSONObject("statistics")?.optInt("videoFps", 0) ?: 0) <= 0) return
+                null
+            }
+            else -> return
+        }
+        if (observer.onReady != null && !observer.ready && (status == null || status == PlayerPlaybackStatus.PLAYING)) {
+            observer.ready = true
+            AtomicMainThread.post { if (current === observer) observer.onReady.invoke() }
+        }
+        if (status != null && observer.onStatus != null) {
+            AtomicMainThread.post { if (current === observer) observer.onStatus.invoke(status) }
         }
     }
 
     private class Observer(
         val liveId: String,
         val onStatus: ((PlayerPlaybackStatus) -> Unit)?,
+        val onReady: (() -> Unit)?,
         val onEvent: (JSONObject) -> Unit,
-    )
+    ) {
+        @Volatile var ready = false
+    }
 }
 
 /** setView 会立即订阅当前房间布局，即使视图未挂载。串行会话只在容器间移交同一个渲染视图。 */

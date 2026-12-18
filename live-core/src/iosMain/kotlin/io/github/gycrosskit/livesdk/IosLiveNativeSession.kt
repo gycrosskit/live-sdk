@@ -9,18 +9,23 @@ import platform.UIKit.UIView
  * @param liveId 当前实例固定的腾讯房间 ID。
  * @param callbacks Main 上交付的观看事件，宿主负责业务路由与提示。
  * @param likeReporter 已确认的点赞批次上报，不能承担同步阻塞任务。
+ * @param playbackMode 本轮固定的完整观看模式，旧构造使用 AUTO。
  */
 class IosLiveAudienceSession(
     liveId: String,
     callbacks: LivePlaybackCallbacks,
-    likeReporter: LiveLikeReporter,
-    deltaAudienceEvents: Boolean,
+    likeReporter: LiveLikeReporter = LiveLikeReporter.None,
+    deltaAudienceEvents: Boolean = false,
+    playbackMode: LivePlaybackMode,
 ) {
+    constructor(liveId: String, callbacks: LivePlaybackCallbacks, likeReporter: LiveLikeReporter, deltaAudienceEvents: Boolean) :
+        this(liveId, callbacks, likeReporter, deltaAudienceEvents, LivePlaybackMode.AUTO)
+
     constructor(liveId: String, callbacks: LivePlaybackCallbacks, likeReporter: LiveLikeReporter = LiveLikeReporter.None) :
         this(liveId, callbacks, likeReporter, false)
 
     private val bridge = requireNotNull(IosLiveSdkRuntime.bridge) { "iOS live bridge is not installed" }
-    private val player = IosAtomicAudienceView(bridge, liveId, LivePlaybackCallbackListener { callbacks }, likeReporter)
+    private val player = IosAtomicAudienceView(bridge, liveId, LivePlaybackCallbackListener { callbacks }, likeReporter, playbackMode)
         .apply { if (deltaAudienceEvents) audienceListSubscribed = false }
     /** 当前实例的原生视频容器，由宿主挂载；仅 Main 操作。 */
     val view = UIView().also(player::mount)

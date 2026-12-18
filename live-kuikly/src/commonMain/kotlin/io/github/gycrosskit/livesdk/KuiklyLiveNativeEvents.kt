@@ -45,10 +45,11 @@ internal data class KuiklyLiveRoom(
     val lightweightAudienceEvents: Boolean = false,
     val deltaAudienceEvents: Boolean = false,
     val diagnostics: Boolean = false,
+    val playbackMode: LivePlaybackMode = LivePlaybackMode.AUTO,
 ) {
     fun matchesSession(other: KuiklyLiveRoom): Boolean =
         liveId == other.liveId && preview == other.preview && lightweightAudienceEvents == other.lightweightAudienceEvents &&
-            deltaAudienceEvents == other.deltaAudienceEvents
+            deltaAudienceEvents == other.deltaAudienceEvents && (preview || playbackMode == other.playbackMode)
 
     companion object {
         fun parse(value: String): KuiklyLiveRoom {
@@ -60,7 +61,9 @@ internal data class KuiklyLiveRoom(
             require(liveId.isNotBlank()) { "liveId must not be blank" }
             return KuiklyLiveRoom(liveId, json.optBoolean("preview"), json.optBoolean("active", true),
                 json.optString("audienceEventProtocol") == "lightweight-v1",
-                json.optString("audienceDeltaProtocol") == "delta-v1", json.optString("diagnosticProtocol") == "diagnostic-v1")
+                json.optString("audienceDeltaProtocol") == "delta-v1", json.optString("diagnosticProtocol") == "diagnostic-v1",
+                LivePlaybackMode.entries.firstOrNull { it.name == json.optString("playbackMode") } ?: LivePlaybackMode.AUTO,
+            )
         }
     }
 }

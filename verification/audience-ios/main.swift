@@ -1,18 +1,21 @@
 import AtomicXCore
+import TXLiteAVSDK_Professional
 import Foundation
+import UIKit
 
 class LegacyObserver: GycAudiencePlayerObserver {
     var lists: [[String]] = []
     var listCounts: [Int32] = []
     var members = 0
     var joined: (() -> Void)?
+    var failed: (() -> Void)?
     var events: [String] = []
     func onJoinSucceeded() { events.append("joined"); joined?() }
     func onPlaybackError(code: Int32) { events.append("error \(code)") }
     func onLiveInfo(roomId: String, liveName: String, notice: String, ownerId: String, ownerName: String, ownerAvatarUrl: String) {}
-    func onJoinFailed(code: Int32, message: String) { events.append("join failed \(code)") }
-    func onLiveEnded() {}
-    func onKickedOut() {}
+    func onJoinFailed(code: Int32, message: String) { events.append("join failed \(code)"); failed?() }
+    func onLiveEnded() { events.append("ended") }
+    func onKickedOut() { events.append("kicked") }
     func onInteractionReady() { events.append("ready") }
     func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String, senderName: String, senderAvatarUrl: String, content: String) {}
     func onLikesReceived(count: Int32) {}
@@ -155,8 +158,9 @@ print("Audience legacy, one-shot query, count-only, stale result, error and rebi
 
 MainActor.assumeIsolated {
     var operations: [String] = []
-    let transition = LiveAudienceRoomTransition {
+    let transition = LiveAudienceRoomTransition { done in
         operations.append("stop and leave")
+        done(nil, nil)
     }
     @MainActor func request(_ generation: Int) {
         transition.join(generation: generation, start: { operations.append("join \(generation)") },
@@ -164,14 +168,14 @@ MainActor.assumeIsolated {
     }
 
     request(1)
-    transition.release { operations.append("first release") }
+    transition.release { _, _ in operations.append("first release") }
     request(2)
-    transition.waitForRelease { operations.append("duplicate release") }
+    transition.waitForRelease { _, _ in operations.append("duplicate release") }
     assert(operations == ["join 1"], "Wait for the old in-flight join before leaving")
     assert(!transition.finishJoin(1), "An old join reply must not notify the replacement")
     assert(operations == ["join 1", "stop and leave", "first release", "duplicate release", "join 2"])
     assert(!transition.finishJoin(1) && transition.finishJoin(2))
-    transition.release { operations.append("released 2") }
+    transition.release { _, _ in operations.append("released 2") }
     assert(operations.suffix(2) == ["stop and leave", "released 2"])
     transition.release()
     assert(operations.last == "released 2", "Do not stop an already released player")
@@ -183,23 +187,24 @@ MainActor.assumeIsolated {
     assert(!operations.contains("join 4") && operations.last == "join 5")
     assert(!transition.finishJoin(3) && transition.owns(5))
     request(6)
-    transition.release { operations.append("cancel replacement") }
+    transition.release { _, _ in operations.append("cancel replacement") }
     assert(!transition.finishJoin(5))
     assert(operations.last == "cancel replacement" && !operations.contains("join 6"))
 
     var order: [String] = []
     var duringLeave: (() -> Void)?
-    let reentrant = LiveAudienceRoomTransition {
+    let reentrant = LiveAudienceRoomTransition { done in
         order.append("stop")
         duringLeave?()
         order.append("leave returned")
+        done(nil, nil)
     }
     reentrant.join(generation: 6, start: {}, fail: { _, _ in assertionFailure() })
     assert(reentrant.finishJoin(6))
     duringLeave = {
         reentrant.join(generation: 7, start: { order.append("join 7") }, fail: { _, _ in assertionFailure() })
     }
-    reentrant.release { order.append("released") }
+    reentrant.release { _, _ in order.append("released") }
     duringLeave = nil
     assert(order == ["stop", "leave returned", "released", "join 7"],
            "A reentrant join must wait until the old player has returned from leaveChannel")
@@ -209,7 +214,7 @@ MainActor.assumeIsolated {
     var timeoutErrors: [Int] = []
     var started: [Int] = []
     var leaveCalls = 0
-    let slow = LiveAudienceRoomTransition(joinTimeout: 1_000_000) { leaveCalls += 1 }
+    let slow = LiveAudienceRoomTransition(joinTimeout: 1_000_000) { done in leaveCalls += 1; done(nil, nil) }
     slow.join(generation: 8, start: { started.append(8) },
               fail: { code, _ in timeoutErrors.append(code) })
     drain()
@@ -221,14 +226,14 @@ MainActor.assumeIsolated {
 
     slow.join(generation: 10, start: { started.append(10) }, fail: { _, _ in assertionFailure() })
     var abandonedReleases = 0
-    slow.release { abandonedReleases += 1 }
+    slow.release { _, _ in abandonedReleases += 1 }
     assert(abandonedReleases == 0)
     drain()
     assert(abandonedReleases == 1 && leaveCalls == 3 && !slow.finishJoin(10),
            "Abandoned join must complete local release even without a reply")
 
     request(11)
-    transition.release { operations.append("logout release") }
+    transition.release { _, _ in operations.append("logout release") }
     request(12)
     transition.resetAfterLogout()
     assert(operations.last == "logout release")
@@ -281,7 +286,7 @@ final class ReleaseCallback: GycLiveOperationCallback {
 MainActor.assumeIsolated {
     let client = GycLiveClient.shared
     let abandoned = LegacyObserver(), callback = ReleaseCallback()
-    let old = client.makeAudienceView(liveId: "late", observer: abandoned)
+    let old = client.makeAudienceView(liveId: "late", playbackMode: .atomicPlayer, observer: abandoned)
     // 模拟 KMP 进房中退出，回执交给 session.joined() 后同步发起原生释放。
     abandoned.joined = { client.releaseAudienceView(view: old, callback: callback) }
     AtomicPlayer.pendingJoin?(.success(()))
@@ -291,7 +296,7 @@ MainActor.assumeIsolated {
     assert(LiveAudienceStore.stores["late"] == nil)
 
     let observer = LegacyObserver()
-    let view = client.makeAudienceView(liveId: "current", observer: observer)
+    let view = client.makeAudienceView(liveId: "current", playbackMode: .atomicPlayer, observer: observer)
     let event = EngineBridge.handlers.values.first!
     let failure = #"{"type":"onPlayerError","code":-43,"message":"private"}"#
     event("current", failure)
@@ -299,7 +304,7 @@ MainActor.assumeIsolated {
     assert(observer.events.isEmpty, "Unjoined room received a playback error")
     AtomicPlayer.pendingJoin?(.success(()))
     drain()
-    assert(AtomicPlayer.operations.suffix(3) == ["join current", "volume 100", "play livekit://liveid=current"])
+    assert(AtomicPlayer.operations.suffix(3) == ["join current", "play livekit://liveid=current", "volume 100"])
     event("other", failure)
     event("current", failure)
     drain()
@@ -310,7 +315,7 @@ MainActor.assumeIsolated {
     assert(observer.events == ["joined", "ready", "error -43"], "Queued error escaped release")
 
     let rejected = LegacyObserver()
-    let rejectedView = client.makeAudienceView(liveId: "rejected", observer: rejected)
+    let rejectedView = client.makeAudienceView(liveId: "rejected", playbackMode: .atomicPlayer, observer: rejected)
     let rejectedEvent = EngineBridge.handlers.values.first!
     AtomicPlayer.pendingJoin?(.failure(ErrorInfo(code: -3, message: "rejected")))
     drain()
@@ -319,4 +324,225 @@ MainActor.assumeIsolated {
     assert(rejected.events == ["join failed -3"], "Failed join also delivered a playback error")
     client.releaseAudienceView(view: rejectedView, callback: ReleaseCallback())
     print("Native client: no late start or store binding, current joined error delivery passed")
+}
+
+@MainActor
+func mountVideo(_ view: UIView) {
+    let video = view.subviews[0]
+    video.window = view
+    video.didMoveToWindow()
+    video.bounds = CGRect(x: 0, y: 0, width: 320, height: 180)
+    video.layoutSubviews()
+}
+
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared
+    let store = LiveListStore.shared
+    let cloud = TRTCCloud.sharedInstance()
+    AtomicPlayer.operations = []
+    let observer = LegacyObserver()
+    let view = client.makeAudienceView(liveId: "auto", observer: observer)
+    assert(store.operations == ["join auto"] && cloud.operations == ["mode false false"])
+    mountVideo(view)
+    let original = cloud.delegate!
+    original.onUserAudioAvailable("owner", available: true)
+    original.onUserVideoAvailable("other", available: true)
+    original.onUserVideoAvailable("owner", available: true)
+    original.onFirstVideoFrame("owner", streamType: .big, width: 360, height: 180)
+    store.pendingJoin?(.success(LiveInfo(liveID: "auto")))
+    drain()
+    let player = AtomicPlayer.latest!
+    assert(view.subviews.count == 2 && observer.events == ["joined", "ready"])
+    assert(AtomicPlayer.operations == ["play livekit://liveid=auto", "volume 100"])
+    assert(cloud.operations == ["mode false false", "mute owner true", "start owner"])
+    original.onFirstVideoFrame("other", streamType: .big, width: 360, height: 180)
+    original.onFirstVideoFrame("owner", streamType: .sub, width: 360, height: 180)
+    original.onFirstVideoFrame("owner", streamType: .big, width: 0, height: 180)
+    original.onStatistics(TRTCStatistics([.init("owner", .big, 0), .init("other", .big, 25), .init("owner", .small, 20)]))
+    drain()
+    assert(view.subviews.count == 2 && cloud.operations.last == "start owner")
+    cloud.audioEnabled = {
+        assert(AtomicPlayer.operations.suffix(2) == ["volume 0", "stop"] && view.subviews.count == 1)
+    }
+    original.onFirstVideoFrame("owner", streamType: .big, width: 360, height: 180)
+    drain()
+    cloud.audioEnabled = nil
+    assert(cloud.operations.last == "mute owner false" && store.operations.count == 1)
+    player.state.value.playbackStatus = .PLAYING
+    store.liveListEventPublisher.send(.onLiveEnded("stale", 0, ""))
+    store.liveListEventPublisher.send(.onKickedOutOfLive("auto", 0, ""))
+    drain()
+    assert(cloud.operations.last == "mute owner false" && observer.events.last == "kicked")
+    let completion = ReleaseCallback()
+    client.releaseAudienceView(view: view, callback: completion)
+    assert(!completion.completed && cloud.delegate == nil && store.operations == ["join auto", "leave"])
+    assert(cloud.operations.suffix(3) == ["stop owner", "mute owner true", "mode true true"])
+    let pending = store.pendingLeave!
+    let forced = client.makeAudienceView(liveId: "auto", playbackMode: .trtc, observer: LegacyObserver())
+    assert(store.operations.count == 2)
+    pending(.success(()))
+    drain()
+    assert(completion.completed && store.operations == ["join auto", "leave", "join auto"])
+    let count = AtomicPlayer.operations.count
+    store.pendingJoin?(.success(LiveInfo(liveID: "auto")))
+    original.onUserVideoAvailable("owner", available: true)
+    pending(.success(()))
+    drain()
+    assert(cloud.operations.last == "mode false false" && AtomicPlayer.operations.count == count)
+    cloud.delegate?.onUserAudioAvailable("owner", available: true)
+    cloud.delegate?.onUserVideoAvailable("owner", available: true)
+    drain()
+    assert(cloud.operations.last == "mute owner false", "Zero-size view must wait for first layout")
+    mountVideo(forced)
+    assert(cloud.operations.suffix(2) == ["mute owner false", "start owner"])
+    client.releaseAudienceView(view: forced, callback: ReleaseCallback())
+    store.pendingLeave?(.success(()))
+    drain()
+    assert(AtomicPlayer.operations.count == count && cloud.delegate == nil)
+    print("AUTO: early callbacks, owner big stream, no duplicate audio, late player and async leave; forced TRTC: PASS")
+}
+
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared, store = LiveListStore.shared, cloud = TRTCCloud.sharedInstance()
+    for path in ["atomicPlaying", "atomicFps", "trtcFps"] {
+        AtomicPlayer.operations = []
+        cloud.operations = []
+        let observer = LegacyObserver()
+        let view = client.makeAudienceView(liveId: path, playbackMode: .auto, observer: observer)
+        mountVideo(view)
+        store.pendingJoin?(.success(LiveInfo(liveID: path)))
+        let delegate = cloud.delegate!
+        delegate.onUserVideoAvailable("owner", available: true)
+        drain()
+        let state = EngineBridge.states.values.first!
+        let event = EngineBridge.handlers.values.first!
+        let playing = #"{"property":"playbackStatus","playbackStatus":2}"#
+        let positive = #"{"property":"statistics","statistics":{"videoFps":20}}"#
+        let failure = #"{"type":"onPlayerError","code":-43}"#
+        // 模拟 5.4.1 的无归属 player.state 被其他房间写入。
+        AtomicPlayer.latest!.state.value.playbackStatus = .PLAYING
+        AtomicPlayer.latest!.state.value.statistics.videoFps = 20
+        state("other", playing)
+        state("", positive)
+        state(path, #"{"property":"statistics","statistics":{"videoFps":0}}"#)
+        state(path, #"{"property":"playbackStatus","playbackStatus":1}"#)
+        event(path, failure)
+        delegate.onError(.media, errMsg: nil, extInfo: nil)
+        drain()
+        assert(observer.events == ["joined", "ready"] && view.subviews.count == 2)
+        delegate.onStatistics(TRTCStatistics([.init("owner", .big, 25)]))
+        // 本房状态已到达，通知仍在 TRTC 回调后方排队。
+        if path == "atomicPlaying" { state(path, playing) }
+        if path == "atomicFps" { state(path, positive) }
+        drain()
+        delegate.onUserAudioAvailable("owner", available: true)
+        delegate.onUserVideoAvailable("owner", available: true)
+        drain()
+        delegate.onError(.media, errMsg: nil, extInfo: nil)
+        event(path, failure)
+        state(path, playing)
+        drain()
+        assert(observer.events == ["joined", "ready", path == "trtcFps" ? "error -1" : "error -43"])
+        if path == "trtcFps" {
+            assert(AtomicPlayer.latest != nil, "Do not remove interaction stores on source switch")
+            assert(AtomicPlayer.operations.last == "stop" && cloud.operations.last == "mute owner false")
+        } else {
+            assert(cloud.operations.last == "stop owner" && AtomicPlayer.operations.count == 2)
+        }
+        client.releaseAudienceView(view: view, callback: ReleaseCallback())
+        store.pendingLeave?(.success(()))
+        drain()
+        delegate.onError(.media, errMsg: nil, extInfo: nil)
+        event(path, failure)
+        drain()
+        assert(observer.events.count == 3)
+        assert(EngineBridge.states.isEmpty && AtomicPlayer.latest == nil)
+        assert(AtomicPlayer.operations.filter { $0 == "stop" }.count == 1)
+        assert(!AtomicPlayer.operations.contains("leave"))
+    }
+    print("AUTO: Atomic PLAYING / FPS priority and TRTC FPS with late audio: PASS")
+}
+
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared, store = LiveListStore.shared
+    let abandoned = LegacyObserver(), completion = ReleaseCallback()
+    let view = client.makeAudienceView(liveId: "abandoned", observer: abandoned)
+    abandoned.joined = { client.releaseAudienceView(view: view, callback: completion) }
+    AtomicPlayer.operations = []
+    store.pendingJoin?(.success(LiveInfo(liveID: "abandoned")))
+    drain()
+    assert(!completion.completed && abandoned.events == ["joined"] && AtomicPlayer.operations.isEmpty)
+    store.pendingLeave?(.success(()))
+    drain()
+    assert(completion.completed)
+    let rejected = LegacyObserver()
+    let failed = client.makeAudienceView(liveId: "bad", playbackMode: .trtc, observer: rejected)
+    store.pendingJoin?(.failure(ErrorInfo(code: -5, message: "test")))
+    drain()
+    assert(rejected.events == ["join failed -5"] && TRTCCloud.sharedInstance().delegate == nil)
+    client.releaseAudienceView(view: failed, callback: ReleaseCallback())
+    store.pendingLeave?(.success(()))
+    drain()
+    assert(AtomicPlayer.operations.isEmpty)
+    print("Shared join: reentrant release and rejected entry do not start playback: PASS")
+}
+
+MainActor.assumeIsolated {
+    var callbacks: [LiveAudienceRoomTransition.Completion] = []
+    let transition = LiveAudienceRoomTransition(joinTimeout: 1_000_000) { callbacks.append($0) }
+    var results: [Int] = []
+    var started: [Int] = []
+    transition.join(generation: 1, sharedStore: true, start: { started.append(1) },
+                    fail: { code, _ in results.append(code) })
+    drain()
+    assert(results == [-20_002] && callbacks.isEmpty && transition.owns(1))
+    transition.release { code, _ in results.append(code ?? 0) }
+    transition.join(generation: 2, sharedStore: true, start: { started.append(2) }, fail: { _, _ in assertionFailure() })
+    assert(!transition.finishJoin(1) && callbacks.count == 1)
+    transition.waitForRelease { code, _ in results.append(code ?? 0) }
+    drain()
+    assert(started == [1] && results == [-20_002] && transition.owns(1))
+    callbacks[0](-9, "failed")
+    assert(results == [-20_002, -9, -9] && started == [1, 2] && transition.finishJoin(2))
+    transition.release { code, _ in results.append(code ?? 0) }
+    callbacks[0](nil, nil)
+    assert(transition.owns(2) && results.count == 3)
+    transition.resetAfterLogout()
+    transition.join(generation: 3, sharedStore: true, start: { started.append(3) }, fail: { _, _ in assertionFailure() })
+    callbacks[1](nil, nil)
+    assert(transition.finishJoin(3) && results == [-20_002, -9, -9, 0])
+    print("Shared join timeout and leave: wait for SDK settlement, duplicate release and logout isolation: PASS")
+}
+
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared, store = LiveListStore.shared
+    for path in ["borrowed", "owned", "ended", "kicked"] {
+        let observer = LegacyObserver(), completion = ReleaseCallback()
+        let view = client.makeAudienceView(liveId: path, observer: observer)
+        let join = store.pendingJoin!
+        AtomicPlayer.operations = []
+        // KMP 先 release，收到取消回执后用旧 View 请求实际清理。
+        observer.failed = { client.releaseAudienceView(view: view, callback: completion) }
+        switch path {
+        case "ended": store.liveListEventPublisher.send(.onLiveEnded(path, 0, ""))
+        case "kicked": store.liveListEventPublisher.send(.onKickedOutOfLive(path, 0, ""))
+        default:
+            client.releaseActiveAudience(leaveRoom: true)
+            if path == "owned" { client.resetAudienceAfterLogout() }
+        }
+        drain()
+        let expected = ["ended", "kicked"].contains(path) ? [path, "join failed -20004"] : ["join failed -20004"]
+        assert(observer.events == expected && completion.completed == (path == "owned"))
+        join(.success(LiveInfo(liveID: path)))
+        drain()
+        if path != "owned" {
+            assert(!completion.completed && store.operations.last == "leave")
+            store.pendingLeave?(.success(()))
+            drain()
+        }
+        join(.failure(ErrorInfo(code: -1, message: "")))
+        drain()
+        assert(completion.completed && observer.events == expected && AtomicPlayer.operations.isEmpty)
+    }
+    print("Pending join: logout, cancellation, room termination and late replies: PASS")
 }

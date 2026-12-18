@@ -64,13 +64,18 @@ class IosAtomicLivePreviewPlayback(
  * @param liveId 当前实例的腾讯直播间 ID，实例不可跨房间复用。
  * @param listener Main 上交付观看事件的监听器，释放后不再交付有效会话事件。
  * @param likeReporter SDK 成功的点赞批次上报，不执行阻塞任务。
+ * @param playbackMode 本轮固定的完整观看模式，旧构造使用 AUTO。
  */
 class IosAtomicAudienceView(
     private val bridge: IosLiveSdkBridge,
     private val liveId: String,
     private val listener: AtomicAudienceListener,
     private val likeReporter: LiveLikeReporter,
+    private val playbackMode: LivePlaybackMode,
 ) : LiveAudienceCommands {
+    constructor(bridge: IosLiveSdkBridge, liveId: String, listener: AtomicAudienceListener, likeReporter: LiveLikeReporter) :
+        this(bridge, liveId, listener, likeReporter, LivePlaybackMode.AUTO)
+
     private val diagnostics = LiveDiagnosticEmitter { if (resourcesReleased) null else listener as? LiveDiagnosticObserver }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val snapshotStore = LiveAudienceSnapshotStore(liveId)
@@ -147,6 +152,7 @@ class IosAtomicAudienceView(
                 snapshotStore.updateLoading(false)
                 releaseResources()
                 listener.onJoinFailed(code, message)
+                finishUnmountedJoin()
             }
 
             override fun onLiveUnavailable(message: String) {
@@ -167,6 +173,8 @@ class IosAtomicAudienceView(
             nativeHost?.let(::mount)
         },
         leave = ::leaveLive,
+        // 旧桥默认入口也可能使用新版 Pod 的共享房间，超时后仍须等待原生清理回执。
+        awaitStoreCallbackAfterTimeout = true,
     )
 
     private val observer = object : IosAudiencePlayerObserver, IosAudienceCountObserver, AtomicPlaybackErrorObserver {
@@ -316,6 +324,7 @@ class IosAtomicAudienceView(
      * @param host 宿主拥有的 UIView 容器，仅 Main 挂载和移除子 View。
      */
     fun mount(host: UIView) {
+        if (resourcesReleased) return
         nativeHost = host
         if (!sessionGranted || nativeView != null) return
         (bridge as? IosLiveAudienceSubscriptionBridge)?.let { subscription ->
@@ -323,7 +332,14 @@ class IosAtomicAudienceView(
             if (subscribed == null) subscription.resetAudienceListSubscription()
             else subscription.setAudienceListSubscribed(subscribed)
         }
-        val view = bridge.makeAudienceView(liveId, observer)
+        val view = when {
+            bridge is IosLivePlaybackModeBridge -> bridge.makeAudienceView(liveId, playbackMode, observer)
+            playbackMode == LivePlaybackMode.AUTO -> bridge.makeAudienceView(liveId, observer)
+            else -> {
+                session.joinFailed(ERROR_ATOMIC_JOIN_INVOCATION, "iOS live bridge does not support playbackMode")
+                return
+            }
+        }
         nativeView = view
         view.setFrame(host.bounds)
         view.autoresizingMask = platform.UIKit.UIViewAutoresizingFlexibleWidth or
@@ -389,9 +405,15 @@ class IosAtomicAudienceView(
         AtomicAudienceRuntimeRegistry.info("iOS AtomicX 释放观看会话，liveId=$liveId")
         releaseResources()
         session.release()
+        finishUnmountedJoin()
     }
 
-    /** Swift 完成本地 UIView 释放和 leaveChannel 调用，由 common 状态机放行下一会话。 */
+    // 已分配令牌却从未挂载时，Swift 根本没有收到进房请求，不能等待不存在的原生回执。
+    private fun finishUnmountedJoin() {
+        if (sessionGranted && nativeHost == null) session.joinFailed(ERROR_ATOMIC_JOIN_INVOCATION, "No iOS live host")
+    }
+
+    /** Swift 完成离房结算和本地 UIView 释放，由 common 状态机放行下一会话。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
         sessionGranted = false
         val view = nativeView

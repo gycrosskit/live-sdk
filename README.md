@@ -6,7 +6,9 @@ Maven 正式版本 [1.1.3](https://github.com/gycrosskit/live-sdk/releases/tag/1
 
 Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费验证边界见[功能与平台差异](docs/功能与平台差异.md#kuikly-版本与宿主选择)。
 
-Maven、iOS Git Pod 和鸿蒙 OHPM 的候选版本统一为 `2.0.0`，iOS 标签为 `native-2.0.0`。三个渠道均尚未发布此版本。沿用可选业务诊断：观察实际渲染绑定、弹幕数字失败码及组件自有 IM listener 的连接回执；三端观看首帧缺少当前路径的可信来源，明确返回 `UNAVAILABLE`。Android 和 iOS 看播及静音预览改用 `AtomicPlayer + AtomicLiveView`，保留 1.1.9 的增量事件与按需名单查询。接入、来源和未验收范围见[诊断合同](docs/功能与平台差异.md#一期业务诊断源码候选)。
+**2.1.0 新增三种观看方式。** Maven、iOS Git Pod 和 OHPM 配套升级，发布状态以[版本记录](https://github.com/gycrosskit/live-sdk/releases)及各渠道可用版本为准。 Android、iOS 和鸿蒙完整观看默认 `AUTO`，进房后立即启动 AtomicPlayer，同时探测房主 TRTC 主视频。宿主已知房型时可固定为 `ATOMIC_PLAYER` 或 `TRTC`。静音预览保持原样。见[选择播放方式](docs/接入指南.md#选择播放方式)。
+
+`2.0.0`（iOS 标签 `native-2.0.0`）是原有接入基线，不含三模式切换。沿用可选业务诊断：观察实际渲染绑定、弹幕数字失败码及组件自有 IM listener 的连接回执；三端观看首帧缺少当前路径的可信来源，明确返回 `UNAVAILABLE`。Android 和 iOS 看播及静音预览改用 `AtomicPlayer + AtomicLiveView`，保留 1.1.9 的增量事件与按需名单查询。接入、来源和未验收范围见[诊断合同](docs/功能与平台差异.md#一期业务诊断源码候选)。
 
 2.0.0 升级时，iOS 自定义桥要同步转发播放错误码。进房成功、互动就绪和首帧是三个独立状态，见[播放错误与进房时序](docs/接入指南.md#200-播放错误与进房时序)。
 
@@ -18,7 +20,7 @@ OHOS 单 Ability 接入：`GycLiveView.setProp("pictureInPictureHostManaged", tr
 
 当前鸿蒙分支的未发布补齐候选：同账号准备复用、进房原始终态与清理分离、公共关注/粉丝状态机、SDK 点赞成功批次 reporter 及统一宿主诊断接线。Android/iOS 沿用既有平台实现；具体本地验证与未验收项见[功能与平台差异](docs/功能与平台差异.md#本地未发布候选观看行为补齐2026-10-23)，不代表远程版本已包含修复。
 
-2026-10-22 鸿蒙观看 RC（历史发布范围）：新增 `live-kuikly` OHOS 变体和 `ohos/live-native` 原生接线，复用公共观看/预览状态机、消息快照与点赞合并；当时不含连麦、PK、关注和系统 PiP。ohpm `0.3.0-rc.3` 已上架，2026-10-23 [Registry 精确安装与独立 ArkTS 编译](https://github.com/gycrosskit/live-sdk/actions/runs/39791998450/job/120184736960)通过；JitPack 与 Registry 的公开消费状态以 [RC Release](https://github.com/gycrosskit/live-sdk/releases/tag/0.3.0-rc.2) 收据为准，不能证明后续本地修订。当前修复包的完整观看音画、成员消息及分项验收见[功能与平台差异](docs/功能与平台差异.md)；当前鸿蒙已切换为 AtomicPlayer 统一观看方案，组件与宿主验收另列，历史问题见[腾讯反馈材料](docs/腾讯鸿蒙AtomicPlayer问题反馈.md)。接线见[鸿蒙 README](ohos/live-native/README.md)。
+2026-10-22 鸿蒙观看 RC（历史发布范围）：新增 `live-kuikly` OHOS 变体和 `ohos/live-native` 原生接线，复用公共观看/预览状态机、消息快照与点赞合并；当时不含连麦、PK、关注和系统 PiP。ohpm `0.3.0-rc.3` 已上架，2026-10-23 [Registry 精确安装与独立 ArkTS 编译](https://github.com/gycrosskit/live-sdk/actions/runs/39791998450/job/120184736960)通过；JitPack 与 Registry 的公开消费状态以 [RC Release](https://github.com/gycrosskit/live-sdk/releases/tag/0.3.0-rc.2) 收据为准，不能证明后续本地修订。当前修复包的完整观看音画、成员消息及分项验收见[功能与平台差异](docs/功能与平台差异.md)；鸿蒙 2.0.0 使用 AtomicPlayer 观看，组件与宿主验收另列，历史问题见[腾讯反馈材料](docs/腾讯鸿蒙AtomicPlayer问题反馈.md)。接线见[鸿蒙 README](ohos/live-native/README.md)。
 
 下列带日期的发布/验收段落属于历史，不作为当前候选的验证证明。当前能力见[功能与平台差异](docs/功能与平台差异.md)，本地候选与远程消费的边界见[开发与验证](docs/开发与验证.md#030-rc1移除-cmp历史准备记录)。
 
@@ -77,23 +79,23 @@ flowchart TB
 | 根 `live-sdk` | Gradle 聚合工程 | 不发布 Maven 产品；统一两个子模块的 group/version 与 POM 许可 |
 | `live-core` | Android、iOS、OHOS | 公共观看/预览状态机、快照与互动；OHOS 经 `LiveAudiencePlatform` 接入原生 HAR，编译证据按固定 SHA 记录，未做设备验收 |
 | `live-kuikly` | Android、iOS、OHOS RC | Kuikly Native DSL、KuiklyCompose 与薄原生视频 View，无第二套 CMP UI |
-| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP，候选 Pod `2.0.0` / tag `native-2.0.0`，默认 Core、可选 Renderer |
+| `GycLiveNative` | iOS | 独立 Swift CocoaPod，AtomicX 账号、视频、互动、IM 与系统 PiP，候选 Pod `2.1.0` / tag `native-2.1.0`，默认 Core、可选 Renderer |
 
 Android 最低 API 24。iOS Native 链接的已验证部署基线为 iOS 15，应用同时遵循所选腾讯 SDK 的部署要求。已验证工具链为 Kotlin `2.2.21-1.0.0`、AGP `8.10.1`、当前源码 Kuikly `2.29.1-2.0.21-ohos` / Render `2.29.1`。
 
-鸿蒙宿主在发布后执行 `ohpm install @gycrosskit/live-native@2.0.0`，搭配同版本 Maven 的 OHOS KLIB 使用。见[鸿蒙接入说明](ohos/live-native/README.md)。
+鸿蒙宿主在发布后执行 `ohpm install @gycrosskit/live-native@2.1.0`，搭配同版本 Maven 的 OHOS KLIB 使用。见[鸿蒙接入说明](ohos/live-native/README.md)。
 
 ## 安装
 
-以下为 `2.0.0` 发布后的安装坐标，发布及精确消费状态见页首。视频 SDK 使用 `live-kuikly`，只使用中立协议或原生会话时依赖 `live-core` 同版本，不依赖根 `live-sdk`：
+以下为 `2.1.0` 发布后的安装坐标，发布及精确消费状态见页首。视频 SDK 使用 `live-kuikly`，只使用中立协议或原生会话时依赖 `live-core` 同版本，不依赖根 `live-sdk`：
 
 ```kotlin
 commonMain.dependencies {
-    implementation("com.github.gycrosskit.live-sdk:live-kuikly:2.0.0")
+    implementation("com.github.gycrosskit.live-sdk:live-kuikly:2.1.0")
 }
 ```
 
-配套 iOS Git Pod 使用 `native-2.0.0` / Pod `2.0.0`，默认 `Core`、Kuikly 另接同标签 `Renderer`；当前安装与宿主薄 adapter 见[接入指南](docs/接入指南.md#ios-framework-导出)。下方 `0.2.1-rc.13` 的固定坐标、证明与 Swift 接线均保留为历史。
+配套 iOS Git Pod 使用 `native-2.1.0` / Pod `2.1.0`，默认 `Core`、Kuikly 另接同标签 `Renderer`；当前安装与宿主薄 adapter 见[接入指南](docs/接入指南.md#ios-framework-导出)。下方 `0.2.1-rc.13` 的固定坐标、证明与 Swift 接线均保留为历史。
 
 在 `settings.gradle.kts` 添加依赖仓库：
 
@@ -123,21 +125,21 @@ dependencyResolutionManagement {
 
 Kuikly group 固定从腾讯 Maven 读取 metadata 和实际产物，避免其他镜像先返回 metadata、随后 AAR 缺失时 Gradle 无法切源。此规则只匹配 `com.tencent.kuikly-open`，保留其他 SDK 的仓库选择；本轮响应与边界见 [rc.5 验收记录](docs/0.2.1-rc.5远程发布验收.md)。
 
-`2.0.0` 保留 `io.github.gycrosskit.livesdk.kuikly.LiveVideo` Composable 及 `io.github.gycrosskit.livesdk` 包中的同名 Native DSL。在 KMP 的 `commonMain.dependencies` 声明 Kuikly 依赖，同一应用全部模块固定同版本。当前 OHOS 宿主使用 Kotlin/Compose compiler `2.2.21-1.0.0`，`pluginManagement` 也配置上述受限 Eazytec 仓库；表情协议只需 `live-core`；完整观看使用 `live-kuikly`，三端原生接线须分别安装配套 Pod/HAR：
+`2.1.0` 保留 `io.github.gycrosskit.livesdk.kuikly.LiveVideo` Composable 及 `io.github.gycrosskit.livesdk` 包中的同名 Native DSL。在 KMP 的 `commonMain.dependencies` 声明 Kuikly 依赖，同一应用全部模块固定同版本。当前 OHOS 宿主使用 Kotlin/Compose compiler `2.2.21-1.0.0`，`pluginManagement` 也配置上述受限 Eazytec 仓库；表情协议只需 `live-core`；完整观看使用 `live-kuikly`，三端原生接线须分别安装配套 Pod/HAR：
 
 ```kotlin
 // Kuikly Native DSL
-implementation("com.github.gycrosskit.live-sdk:live-kuikly:2.0.0")
+implementation("com.github.gycrosskit.live-sdk:live-kuikly:2.1.0")
 ```
 
-候选使用 Android `atomicx-core:5.4.1.131`、iOS AtomicXCore `5.4.1` 和 IM `9.1.7834`，移除单独的 RoomEngine 依赖。iOS 应用保留 `IosLiveSdkBridge` 的薄协议映射，原生 Pod 独立于 `Shared.framework`；Kuikly 使用 `native-2.0.0` 的 `GycLiveNative/Renderer`，并按 Framework 导出模块映射薄 adapter；模块名为 `LiveKuikly` 时使用同一候选的 [GycLiveView.swift](live-kuikly/ios/GycLiveView.swift)。Renderer 的 `OpenKuiklyIOSRender` 版本由宿主统一选择。KLIB 不能代替原厂 SDK 或 Swift 接线，详见 [接入指南](docs/接入指南.md)。
+候选使用 Android `atomicx-core:5.4.1.131`、iOS AtomicXCore `5.4.1` 和 IM `9.1.7834`，移除单独的 RoomEngine 依赖。iOS 应用保留 `IosLiveSdkBridge` 的薄协议映射，原生 Pod 独立于 `Shared.framework`；Kuikly 使用 `native-2.1.0` 的 `GycLiveNative/Renderer`，并按 Framework 导出模块映射薄 adapter；模块名为 `LiveKuikly` 时使用同一候选的 [GycLiveView.swift](live-kuikly/ios/GycLiveView.swift)。Renderer 的 `OpenKuiklyIOSRender` 版本由宿主统一选择。KLIB 不能代替原厂 SDK 或 Swift 接线，详见 [接入指南](docs/接入指南.md)。
 
 ## iOS 原生接入
 
 从 `native-2.0.0` 开始，Core 与 [AtomicXCore 安装描述](ios/AtomicXCore.podspec.json) 使用同一标签。腾讯二进制从原厂下载，Core 锁定 AtomicXCore、IM 和 LiteAV 的匹配版本。以下示例供发布后使用，已有版本目录的宿主从目录生成 `tag`。
 
 ```ruby
-tag = 'native-2.0.0'
+tag = 'native-2.1.0'
 pod 'AtomicXCore', :podspec => "https://raw.githubusercontent.com/gycrosskit/live-sdk/#{tag}/ios/AtomicXCore.podspec.json"
 pod 'GycLiveNative', :git => 'https://github.com/gycrosskit/live-sdk.git', :tag => tag
 ```
@@ -170,7 +172,7 @@ LiveVideo {
 ```kotlin
 import io.github.gycrosskit.livesdk.LiveEmojiProtocol
 
-// 三端纯协议宿主（发布后）：implementation("com.github.gycrosskit.live-sdk:live-core:2.0.0")
+// 三端纯协议宿主（发布后）：implementation("com.github.gycrosskit.live-sdk:live-core:2.1.0")
 val catalog = LiveEmojiProtocol.items // 每项提供 display 展示字符和 token 收发原文
 val outgoing = LiveEmojiProtocol.encode("你好😮‍💨❤️") // 你好[TUIEmoji_Sigh][TUIEmoji_Heart]
 val incoming = LiveEmojiProtocol.decode("[TUIEmoji_Heart][TUIEmoji_Unknown]") // ❤️[TUIEmoji_Unknown]
@@ -181,7 +183,7 @@ val incoming = LiveEmojiProtocol.decode("[TUIEmoji_Heart][TUIEmoji_Unknown]") //
 ## 生命周期与能力边界
 
 - 业务动作应等待 `joinSucceeded`，不能把请求提交或画面创建当成进房成功。
-- 完整观看与列表预览互斥。三端以 `AtomicPlayer` 播放，`leaveChannel()` 正常返回且本地清理完成后放行下一会话。旧回调不能更新新房间。
+- 完整观看与列表预览互斥。共享进房的模式等待 `leaveLive` 结算，固定播放器模式调用 `leaveChannel()` 并完成本地清理。旧回调不能更新新房间。
 - 注销或撤销播放资格前先关闭账号门禁、停止预览，再执行应用的账号清理。原生宿主和 Kuikly 不应另建第二套 SDK 账号状态。
 - 组件提供视频与互动命令，不提供完整直播间 UI、礼物、上麦、开播、服务端协议；Kuikly PiP 命令复用 core，actual 状态由真实系统或宿主回报。
 
