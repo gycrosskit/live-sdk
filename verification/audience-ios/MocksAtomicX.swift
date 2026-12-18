@@ -15,6 +15,7 @@ public final class StoreState<State> {
     private let subject: CurrentValueSubject<State, Never>
     public init(_ value: State) { subject = CurrentValueSubject(value) }
     public var value: State { get { subject.value } set { subject.send(newValue) } }
+    public func subscribe() -> AnyPublisher<State, Never> { subject.eraseToAnyPublisher() }
     public func subscribe<Value: Equatable>(_ selector: StatePublisherSelector<State, Value>) -> AnyPublisher<Value, Never> {
         subject.map { $0[keyPath: selector.keyPath] }.removeDuplicates().eraseToAnyPublisher()
     }
@@ -77,14 +78,19 @@ public final class LiveAudienceStore {
 public struct SubscriptionToken { let id = UUID() }
 public enum EngineBridge {
     public static var handlers = [UUID: (String, String) -> Void]()
+    public static var states = [UUID: (String, String) -> Void]()
     public static func subscribe(event: String, handler: @escaping (String, String) -> Void) -> SubscriptionToken {
-        precondition(event == "AtomicPlayer.event")
         let token = SubscriptionToken()
-        handlers[token.id] = handler
+        switch event {
+        case "AtomicPlayer.event": handlers[token.id] = handler
+        case "AtomicPlayer.stateChanged": states[token.id] = handler
+        default: preconditionFailure(event)
+        }
         return token
     }
     public static func unsubscribe(_ token: SubscriptionToken) {
         handlers[token.id] = nil
+        states[token.id] = nil
     }
 }
 
@@ -92,19 +98,20 @@ import UIKit
 
 public final class AtomicLiveView: UIView {
     public enum ViewType { case playView }
-    public enum Color { case black }
-    public var backgroundColor: Color?
-    public var isUserInteractionEnabled = true
-    public var clipsToBounds = false
     public init(viewType: ViewType) { super.init() }
 }
-public enum PlayerPlaybackStatus { case IDLE, LOADING, PLAYING }
-public struct PlayerState { public var playbackStatus = PlayerPlaybackStatus.IDLE }
+public enum PlayerPlaybackStatus: Int { case IDLE, LOADING, PLAYING }
+public struct PlayerStatistics { public var videoFps = 0 }
+public struct PlayerState {
+    public var playbackStatus = PlayerPlaybackStatus.IDLE
+    public var statistics = PlayerStatistics()
+}
 public final class AtomicPlayer {
     public static var pendingJoin: CompletionClosure?
     public static var operations: [String] = []
     public let state = StoreState(PlayerState())
-    public init() {}
+    public static weak var latest: AtomicPlayer?
+    public init() { Self.latest = self }
     public func setView(_ view: AtomicLiveView) {}
     public func joinChannel(liveID: String, completion: CompletionClosure?) {
         Self.operations.append("join \(liveID)")
@@ -117,11 +124,27 @@ public final class AtomicPlayer {
 }
 public struct LiveInfo {
     public let liveID: String
+    public init(liveID: String) { self.liveID = liveID }
     public let liveOwner = LiveUserInfo("owner")
     public let liveName = "name"
     public let notice = "notice"
 }
+public enum LiveListEvent {
+    case onLiveEnded(String, Int, String), onKickedOutOfLive(String, Int, String)
+}
 public final class LiveListStore {
+    public let liveListEventPublisher = PassthroughSubject<LiveListEvent, Never>()
+    public var operations = [String]()
+    public var pendingJoin: ((Result<LiveInfo, ErrorInfo>) -> Void)?
+    public var pendingLeave: CompletionClosure?
+    public func joinLive(liveID: String, completion: ((Result<LiveInfo, ErrorInfo>) -> Void)?) {
+        operations.append("join \(liveID)")
+        pendingJoin = completion
+    }
+    public func leaveLive(completion: CompletionClosure?) {
+        operations.append("leave")
+        pendingLeave = completion
+    }
     public static let shared = LiveListStore()
     public func fetchLiveInfo(liveID: String, completion: (Result<LiveInfo, ErrorInfo>) -> Void) {
         completion(.success(LiveInfo(liveID: liveID)))

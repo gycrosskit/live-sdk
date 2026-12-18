@@ -7,6 +7,75 @@ import platform.UIKit.UIView
 import kotlin.test.*
 
 class IosAudienceCommandOwnershipTest {
+    @Test fun explicitModeCannotSilentlyUseLegacyBridge() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val bridge = RecordingAudienceBridge()
+        val failures = mutableListOf<Int>()
+        val callbacks = LivePlaybackCallbacks(onJoinFailed = { code, _ -> failures += code })
+        val view = IosAtomicAudienceView(bridge, "A", LivePlaybackCallbackListener { callbacks },
+            LiveLikeReporter.None, LivePlaybackMode.TRTC)
+        try {
+            view.mount(UIView())
+            assertEquals(listOf(ERROR_ATOMIC_JOIN_INVOCATION), failures)
+            assertTrue(bridge.created.isEmpty())
+        } finally {
+            view.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun sameRoomModeChangeAwaitsNativeReleaseAndForwardsMode() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val bridge = ModeAudienceBridge()
+        val listener = LivePlaybackCallbackListener { LivePlaybackCallbacks() }
+        val unmounted = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None)
+        unmounted.release()
+        val first = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None)
+        first.mount(UIView())
+        bridge.observers.getValue("A").onJoinSucceeded()
+        val second = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None, LivePlaybackMode.ATOMIC_PLAYER)
+        second.mount(UIView())
+        try {
+            first.release()
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS + 1)
+            assertEquals(listOf(LivePlaybackMode.AUTO), bridge.modes)
+            bridge.completeLeave()
+            assertEquals(listOf(LivePlaybackMode.AUTO, LivePlaybackMode.ATOMIC_PLAYER), bridge.modes)
+            bridge.observers.getValue("A").onJoinSucceeded()
+        } finally {
+            first.release()
+            second.release()
+            bridge.completeLeave()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun logoutCancellationWhileReleasingWaitsForNativeCleanupAndUnblocksNextJoin() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val bridge = ModeAudienceBridge()
+        val listener = LivePlaybackCallbackListener { LivePlaybackCallbacks(onJoinFailed = { _, _ -> fail("Old join escaped release") }) }
+        val first = IosAtomicAudienceView(bridge, "A", listener, LiveLikeReporter.None)
+        first.mount(UIView())
+        val old = bridge.observers.getValue("A")
+        val next = IosAtomicAudienceView(bridge, "B", listener, LiveLikeReporter.None)
+        next.mount(UIView())
+        try {
+            first.release()
+            old.onJoinFailed(-20_004, "Live join cancelled")
+            assertTrue(bridge.isLeaving)
+            assertEquals(listOf("A"), bridge.created)
+            bridge.completeLeave()
+            old.onJoinSucceeded()
+            assertEquals(listOf("A", "B"), bridge.created)
+            bridge.observers.getValue("B").onJoinSucceeded()
+        } finally {
+            first.release()
+            next.release()
+            bridge.completeLeave()
+            Dispatchers.resetMain()
+        }
+    }
+
     @Test fun lateJoinReleasesSynchronouslyAndOnlyCurrentPlaybackReportsErrors() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val bridge = RecordingAudienceBridge()
@@ -27,6 +96,7 @@ class IosAudienceCommandOwnershipTest {
             oldObserver.onJoinSucceeded()
             assertTrue(bridge.isLeaving, "Swift must see release before onJoinSucceeded returns")
             assertEquals(0, joins)
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS + 1)
             assertEquals(listOf("A"), bridge.created)
             bridge.completeLeave()
             assertEquals(listOf("A", "A"), bridge.created)
@@ -100,7 +170,15 @@ class IosAudienceCommandOwnershipTest {
     }
 }
 
-private class RecordingAudienceBridge : IosLiveSdkBridge {
+private class ModeAudienceBridge : RecordingAudienceBridge(), IosLivePlaybackModeBridge {
+    val modes = mutableListOf<LivePlaybackMode>()
+    override fun makeAudienceView(liveId: String, playbackMode: LivePlaybackMode, observer: IosAudiencePlayerObserver): UIView {
+        modes += playbackMode
+        return makeAudienceView(liveId, observer)
+    }
+}
+
+private open class RecordingAudienceBridge : IosLiveSdkBridge {
     val created = mutableListOf<String>()
     val observers = mutableMapOf<String, IosAudiencePlayerObserver>()
     val writes = mutableListOf<String>()

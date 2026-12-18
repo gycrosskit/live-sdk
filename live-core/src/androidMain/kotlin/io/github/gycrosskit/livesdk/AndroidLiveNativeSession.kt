@@ -8,6 +8,7 @@ import android.view.View
  * @param context 当前页面 Context，只在实例存活期间持有。
  * @param liveId 当前实例固定的腾讯房间 ID。
  * @param callbacks Main 上交付的观看事件，宿主负责业务路由与提示。
+ * @param playbackMode 当前会话固定的播放方式，旧构造默认使用 AUTO。
  * @param likeReporter 已确认的点赞批次上报，不能承担同步阻塞任务。
  */
 class AndroidLiveAudienceSession(
@@ -15,8 +16,13 @@ class AndroidLiveAudienceSession(
     liveId: String,
     callbacks: LivePlaybackCallbacks,
     likeReporter: LiveLikeReporter = LiveLikeReporter.None,
+    playbackMode: LivePlaybackMode,
 ) {
-    private val player = AtomicAudienceView(context, liveId, LivePlaybackCallbackListener { callbacks }, likeReporter)
+    constructor(context: Context, liveId: String, callbacks: LivePlaybackCallbacks,
+                likeReporter: LiveLikeReporter = LiveLikeReporter.None) :
+        this(context, liveId, callbacks, likeReporter, LivePlaybackMode.AUTO)
+
+    private val player = AtomicAudienceView(context, liveId, LivePlaybackCallbackListener { callbacks }, likeReporter, playbackMode)
     /** 当前实例的原生视频容器，由宿主挂载；仅 Main 操作。 */
     val view: View get() = player.nativeView
     /** 与底层观看会话共用的中立状态流。 */

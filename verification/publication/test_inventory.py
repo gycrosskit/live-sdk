@@ -27,7 +27,7 @@ class PublicationInventoryTest(unittest.TestCase):
                       (ROOT / "ohos/live-native/README.md").read_text().splitlines())
 
     def test_room_candidate_and_future_versions_include_jvm_and_all_native_targets(self):
-        for version in ("1.1.3-rc.1", "1.1.3", "1.1.10", "1.2.0", "2.0.0"):
+        for version in ("1.1.3-rc.1", "1.1.3", "1.1.10", "1.2.0", "2.0.0", "2.1.0"):
             with self.subTest(version=version):
                 actual = inventory["publications"](version)
                 self.assertEqual(19, len(set(actual)))

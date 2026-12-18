@@ -19,6 +19,7 @@ private class EmptyApplier : AbstractApplier<Unit>(Unit) {
 fun main() {
     val recomposer = Recomposer(EmptyCoroutineContext)
     val composition = ControlledComposition(EmptyApplier(), recomposer)
+    var mode by mutableStateOf(LivePlaybackMode.AUTO)
     var room by mutableStateOf("A")
     var active by mutableStateOf(true)
     var shown by mutableStateOf(true)
@@ -34,7 +35,7 @@ fun main() {
     val content: @Composable () -> Unit = {
         if (shown) {
             val capturedTarget = eventTarget
-            LiveVideo(room, active = active, likeReporter = reporter, roomExtras = extras,
+            LiveVideo(room, playbackMode = mode, active = active, likeReporter = reporter, roomExtras = extras,
                 onEvent = { events += capturedTarget }, onController = controller)
         }
     }
@@ -80,6 +81,17 @@ fun main() {
             check(first.rooms.last().optString("liveId") == "B")
             check(!first.rooms.last().optBoolean("active")); check(!first.rooms.last().optBoolean("preview"))
             check(first.rooms.last().optString("businessRoomId") == "22")
+        }
+        scenario("explicit mode overrides adapter extras and is submitted only on change") {
+            extras = mapOf("playbackMode" to "TRTC")
+            recompose()
+            check(first.rooms.last().optString("playbackMode") == "AUTO")
+            val count = first.rooms.size
+            mode = LivePlaybackMode.ATOMIC_PLAYER
+            recompose()
+            recompose()
+            check(first.rooms.size == count + 1)
+            check(first.rooms.last().optString("playbackMode") == "ATOMIC_PLAYER")
         }
         scenario("reporter remains bound to its node when caller recomposes") {
             reporter = secondReporter; recompose()

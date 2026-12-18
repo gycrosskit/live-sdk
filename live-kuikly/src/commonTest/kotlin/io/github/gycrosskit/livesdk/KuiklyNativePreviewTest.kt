@@ -91,4 +91,60 @@ class KuiklyNativePreviewTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test fun modeChangeGatesNewJoinsButKeepsTheCurrentAudienceInBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val operations = mutableListOf<String>()
+        val joins = mutableListOf<(JSONObject) -> Unit>()
+        val leaves = mutableListOf<(JSONObject) -> Unit>()
+        var token = 0L
+        val controller = KuiklyNativeLiveController("test", LiveLikeReporter.None, { _, task -> task(false) }) { method, json, reply ->
+            val body = JSONObject(json)
+            when (method) {
+                "sdkJoin" -> {
+                    token = body.optLong("generation")
+                    operations += body.optString("playbackMode")
+                    joins += assertNotNull(reply)
+                }
+                "sdkInvalidateJoin" -> operations += "cancel-" + body.optLong("generation")
+                "sdkLeave" -> { operations += "leave"; leaves += assertNotNull(reply) }
+                "sdkObserve" -> operations += "observe"
+            }
+        }
+        fun room(mode: String, canStart: Boolean) = JSONObject().put("type", "configuration")
+            .put("room", """{"liveId":"A","playbackMode":"$mode"}""").put("ready", true)
+            .put("generation", token).put("visible", true).put("canStart", canStart)
+        val ok = JSONObject().put("success", true)
+        try {
+            controller.event(room("AUTO", true)); runCurrent()
+            joins.single()(ok); runCurrent()
+            controller.event(room("AUTO", false)); runCurrent()
+            assertEquals(listOf("AUTO", "observe"), operations)
+            controller.event(room("TRTC", false)); runCurrent()
+            leaves.single()(ok); runCurrent()
+            assertEquals(listOf("AUTO", "observe", "leave"), operations)
+            controller.event(JSONObject().put("type", "visibility").put("visible", true).put("ready", true).put("canStart", true))
+            runCurrent()
+            assertEquals("TRTC", operations.last())
+            val pending = token
+            controller.event(room("ATOMIC_PLAYER", true)); runCurrent()
+            assertEquals("cancel-$pending", operations.last())
+            assertEquals(2, joins.size)
+            joins.last()(rejection); runCurrent()
+            assertEquals("leave", operations.last())
+            assertEquals(2, joins.size)
+            leaves.last()(ok); runCurrent()
+            assertEquals("ATOMIC_PLAYER", operations.last())
+            controller.event(JSONObject().put("type", "command").put("method", "release")); runCurrent()
+            assertEquals("cancel-$token", operations.last())
+            joins.last()(ok); runCurrent()
+            assertEquals("leave", operations.last())
+            leaves.last()(ok); runCurrent()
+            assertEquals(1, operations.count { it == "observe" })
+        } finally {
+            controller.release()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
 }

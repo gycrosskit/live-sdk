@@ -117,7 +117,13 @@ class KuiklyLiveAttr : Attr() {
      * @param active 业务激活标记，false 停止播放。
      */
     fun room(liveId: String, preview: Boolean = false, active: Boolean = true): KuiklyLiveAttr {
-        "room" with JSONObject().put("liveId", liveId).put("preview", preview).put("active", active).toString()
+        return room(liveId, LivePlaybackMode.AUTO, preview, active)
+    }
+
+    /** 显式选择完整观看方式，预览不受影响。 */
+    fun room(liveId: String, playbackMode: LivePlaybackMode, preview: Boolean = false, active: Boolean = true): KuiklyLiveAttr {
+        "room" with JSONObject().put("liveId", liveId).put("preview", preview).put("active", active)
+            .put("playbackMode", playbackMode.name).toString()
         return this
     }
 }

@@ -1,8 +1,8 @@
 # 鸿蒙直播观看接入
 
-本包发布候选为 `2.0.0`，通过 GYCrossKit OHPM 私仓分发；本版本发布和精确安装回执待取得。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
+本包发布候选为 `2.1.0`，通过 GYCrossKit OHPM 私仓分发；本版本发布和精确安装回执待取得。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
-`@gycrosskit/live-native@2.0.0` 配套 Maven `live-core` / `live-kuikly:2.0.0`。完整观看和静音预览继续由 AtomicPlayer 播放。系统画中画复用当前混流播放器，实际设备及远程版本验收分别记录。
+`@gycrosskit/live-native@2.1.0` 配套 Maven `live-core` / `live-kuikly:2.1.0`。三模式从 2.1.0 开始提供，需配套更新 Kotlin 与 HAR。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,13 +11,13 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@2.0.0
+ohpm install @gycrosskit/live-native@2.1.0
 ```
 
 
 本版本精确依赖腾讯 `atomicxcore 5.3.6`、`imsdk 9.1.7834`、`liteavsdk_professional 13.6.9323` 和 Kuikly Render `2.29.1`。AtomicXCore 的 HAR 要求最低 API 14。腾讯依赖遵循其 Proprietary 许可，本仓库接线代码使用 Apache-2.0。Kotlin 侧使用 Kuikly `2.29.1-2.0.21-ohos`，宿主须统一版本。
 
-诊断功能默认关闭。Kotlin 首次创建前设置 `roomExtras["diagnosticProtocol"] = "diagnostic-v1"`。正式观看只在真实混流输出 hook 返回后报告绑定，预览只确认 `setView`；首帧均为 `UNAVAILABLE`。弹幕诊断保留随机操作号、发送时代次及真实数字码，IM 复用既有 listener；字段不含消息、房间、账号、凭据或厂商文本。存活会话不因切换诊断开关重建，旧 Kotlin/HAR 缺观察时保持未知。详见[诊断来源合同](https://github.com/gycrosskit/live-sdk/blob/main/docs/功能与平台差异.md#一期业务诊断源码候选)。
+诊断功能默认关闭。Kotlin 首次创建前设置 `roomExtras["diagnosticProtocol"] = "diagnostic-v1"`。正式观看在混流输出 hook 或 TRTC 的 `startRemoteView` / `updateRemoteView` 返回后分别报告 `OHOS_ATOMIC_PLAYER` / `OHOS_TRTC` 绑定。预览只确认 `setView`。首帧均为 `UNAVAILABLE`，探测到主播流不能证明当前可见输出已经呈现。弹幕诊断保留随机操作号、发送时代次及真实数字码，IM 复用既有 listener；字段不含消息、房间、账号、凭据或厂商文本。存活会话不因切换诊断开关重建，旧 Kotlin/HAR 缺观察时保持未知。详见[诊断来源合同](https://github.com/gycrosskit/live-sdk/blob/main/docs/功能与平台差异.md#一期业务诊断源码候选)。
 
 在宿主原有外部 View 注册回调中追加以下注册，保留其他组件已有注册。组件自己的 `createArkUIView()` 创建 ArkUI 节点，宿主无需另接 Builder：
 
@@ -34,13 +34,19 @@ ViewsRegisterEntry.registerViewCreator(GycLiveView.VIEW_NAME, () => new GycLiveV
 
 Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId, preview, active, onEvent, onController)` 或 raw DSL。业务 UI 和房间 ID 由宿主提供，完整观看支持弹幕、点赞、观众列表/人数、公告、关播、被踢和禁言事件。
 
-## 预览与限制
+## 完整观看与静音预览
 
-完整观看使用同一 `AtomicPlayer` / `AtomicLiveView`：`await joinChannel(liveId)` → `fetchLiveInfo(liveId)` → `startPlay(livekit://liveid=<房间ID>)`，音量 100；原始进房结果交公共会话后再启用互动。静音预览音量 0，只调用 `startPlay`，不进完整频道。已删除手工获取共享 TRTC、监听主播视频、`startRemoteView` / `stopRemoteView` 的分支，不保留自动回退。
+旧调用默认使用 `AUTO`。可用 `LiveVideo(liveId, playbackMode = LivePlaybackMode.TRTC)` 选择完整观看路径。Kuikly 的 `room` JSON 字段为 `playbackMode`，由公共层透传到 `sdkJoin`。同房修改模式会先退出旧会话再重新进房。后台只保留当前完整观看，新会话等所属页面可见且前台时启动。在途进房收到 `sdkInvalidateJoin` 后停止启播，原进房回执和离房清理仍按队列结算。鸿蒙包从 `Index.ets` 导出同名枚举。
 
-和合康/康民开播端须在创建直播前成功执行 `TUIRoomEngine.callExperimentalAPI(JSON.stringify({api:'enableUnlimitedRoom',params:{enable:true}}))`；康民已部署页面包含此调用，和合康目前只在本地页面临时验证，尚未持久发布。该选项启用的 feedback 混流是已验证房间的播放前提，不能在鸿蒙观众端补调后让旧房间生效。详见[当前三端边界](../../docs/功能与平台差异.md#当前候选原生播放器与三端边界)。
+| 模式 | 进房与播放 | 退出 |
+| --- | --- | --- |
+| `AUTO` | 共享 TRTC 先监听，`joinLive` 一次，核对房主后立即 `AtomicPlayer.startPlay` 并探测主播主视频 | 停止播放和订阅，等待 `leaveLive` |
+| `TRTC` | 仅 `joinLive`，订阅房主主视频与音频，不创建 AtomicPlayer | 取消订阅，等待 `leaveLive` |
+| `ATOMIC_PLAYER` | 仅 `joinChannel`、`fetchLiveInfo`、`startPlay`，保留原混流流程 | 停播后 `leaveChannel` |
 
-腾讯 `AtomicLiveViewImpl` 为内部 ArkUI 节点，须与 `setView` 使用同一 `AtomicLiveView`。全屏节点由 SDK 管理，PiP 使用组件独立创建的 `SURFACE`，通过同一 `AtomicLiveControllerImpl` 切换混流输出。完整观看停播后调用 `AtomicPlayer.leaveChannel()`。该方法正常返回后，组件完成本地释放并放行后续操作。
+`AUTO` 不依赖 H5 或后台提供房型，也不额外调用 `joinChannel`。共享实例在进房前关闭自动接收，退出时恢复。探测期间仅播放器发声。若当前房号的 `AtomicPlayer.stateChanged` 先报告 `PLAYING` 或正视频帧率，停止 TRTC 视频探测。若绑定后房主主流先报告正尺寸首帧或正帧率，先停播并移除播放器视图，再按房主音频可用性订阅。每次进房只选择一次，无固定等待时间。两路都无证据时保持探测。强制模式不会切换，房间没有所选流时可能无画面或声音。
+
+预览始终使用音量 0 的 AtomicPlayer，只调用 `startPlay`，不进完整频道。完整观看在 `startPlay` 绑定房号后将播放器音量设为 100，避免沿用同房预览的静音状态。播放器与 `AtomicLiveViewImpl` 共用同一 `AtomicLiveView`。TRTC 主路使用独立的 `liteavsdk` XComponent，仅匹配本次进房返回的房主。两种进房流程都在公共层确认 joined 后启用互动。
 
 消息使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 
@@ -54,6 +60,8 @@ Kotlin 在 `sdkJoin` 传 `audienceDelta=true` 时启用独立 `audienceCount` �
 
 ## 本地候选的系统 PiP 接线
 
+自动模式选定播放路径后才可启动 PiP。TRTC 在全屏主视频绑定后可进入 PiP，通过 `updateRemoteView` 把同一路视频切到独立的 `liteavsdk` SURFACE，展开时切回有效的全屏输出。该路径和自动模式的双视图叠放仍需鸿蒙真机验收。
+
 AtomicXCore 5.3.6 的全屏混流节点使用 `TEXTURE`，鸿蒙系统 PiP 要求 `SURFACE`。完整混流房间进入 PiP 时，组件创建独立 `SURFACE` 并把同一播放器的混流输出切过去。全屏官方节点保持挂载，即使房间布局刷新也不会抢回 PiP 输出。展开或启动失败时恢复到仍有效的全屏节点；切为分流时退出 PiP，保留当前房间。混流绑定依赖本版本的腾讯控制器回调，升级依赖时需复验。宿主把
 `GycLiveClient.observePictureInPicture(onChanged, onClosed)` 转接到公共页面的真实状态/关闭观察入口，
 页面移除时执行返回的取消函数。可见前台页面的恢复命令调用 `await GycLiveClient.restorePictureInPicture()`；
@@ -63,7 +71,7 @@ AtomicXCore 5.3.6 的全屏混流节点使用 `TEXTURE`，鸿蒙系统 PiP 要�
 命令必须携带布尔 `wideContent`：横向画布为 1280×720（16:9），标准竖向画布为 720×1280（9:16），与 Android/iOS 的房间布局合同一致。它不是源视频分辨率；视频比例与混流画布由 AtomicPlayer 的 SDK 节点渲染。不能省略内容尺寸，依赖临时 XComponent 大小决定浮窗比例。
 PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待所属页面可见且前台恢复，再清理独立节点，关闭、失败或会话释放也会清理。
 `updatePictureInPicture(true)` 是宿主预布局提示，不伪造已进入状态。普通后台保留完整观看会话、停止列表预览；单 Ability 宿主在 View 创建后设置 `pictureInPictureHostManaged=true`，真实 PiP STARTED 后隐藏 Audience 子树并显示可操作 Root，不把整个应用退后台。
-注销及释放等待当前 PiP 窗口实际报告 `STOPPED` 或 `ERROR`，再释放独立渲染面、停播和调用 `leaveChannel()`。系统已发起停止或展开时等待同一个终态。建窗失败会还原全屏并允许重试，等待终态超时则阻止下一会话提前进入。
+注销及释放等待当前 PiP 窗口实际报告 `STOPPED` 或 `ERROR`，再释放独立渲染面、停播并按上表退出。系统已发起停止或展开时等待同一个终态。建窗失败会还原全屏并允许重试，等待终态超时则阻止下一会话提前进入。
 
 单 UIAbility 宿主保留 Root/Audience 两个 Renderer。进入 PiP 后使用保留布局和 Renderer 的 `Visibility.Hidden` 隐藏整棵直播子树，不能只依赖透明度或 `HitTestMode.None`，否则子节点仍可能拦截首页触摸。展开恢复同一 Renderer/会话，关闭和注销只清理所属直播；系统最近任务保留一张应用卡片。单 Ability 分项回归已由用户确认，后续整套 Module 候选的设备验收另列。SDK 和组件不负责创建业务首页 Want。
 
@@ -71,9 +79,9 @@ PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待�
 
 ## 最小真机验收
 
-1. 测试环境登录观众账号，使用相同 SDKAppId / liveId，观看 Android/iOS 主播；核对实际画面和声音。
+1. 测试环境登录观众账号，使用相同 SDKAppId / liveId，分别观看普通房和大直播间，覆盖默认与强制模式，核对实际画面、单路声音及 PiP 进入和恢复。
 2. 三端互发文本及现有表情协议，核对原始内容、观众人数、禁言和点赞；SDK 成功与业务后台记账分别验收。
-3. A→B→A 快速切房，覆盖 join 在途时退出及弱网。确认旧消息、旧画面不能进入新房间。
+3. A→B→A 快速切房和同房切换模式，覆盖 join 在途时退出及弱网。确认旧消息、旧画面不能进入新房间。
 4. 列表静音预览→完整观看→退出回列表，再切后台/前台、账号 A→注销→B；核对旧播放器释放及无后台声音。
 
 本地真机参数保留在受控的忽略目录，不提交 UserSig、账号参数、签名或原始 SDK 日志。替身测试、SDK 声明类型检查、Kotlin 编译、HAR 编译、远程公开消费和真机验收分别记录，当前分项结果见[功能与平台差异](../../docs/功能与平台差异.md)，命令见[开发与验证](../../docs/开发与验证.md)。
