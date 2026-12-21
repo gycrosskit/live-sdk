@@ -1,6 +1,6 @@
 # 鸿蒙直播观看接入
 
-`@gycrosskit/live-native@2.1.0` 配套 Maven `live-core` / `live-kuikly:2.1.0`，从该版本开始支持三种播放方式。下文的 TRTC 直连和首次人数补查属于未发布源码，升级时需同步核对 Kotlin 与 HAR。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
+`@gycrosskit/live-native@2.1.1` 配套 Maven `live-core` / `live-kuikly:2.1.1`，升级时需同步更新 Kotlin 与 HAR。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -9,7 +9,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@2.1.0
+ohpm install @gycrosskit/live-native@2.1.1
 ```
 
 
@@ -93,4 +93,4 @@ PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待�
 
 远程 HAR 编译由源码 CI 的 `ohos-har` job 执行；使用华为 Linux x64 CLT 直链 `OHOS_CLT_URL` 和对应 SHA-256 `OHOS_CLT_SHA256`，SDK 必须匹配 API 22。本轮已核对官方 `6.0.2.670` 工具链，实际编译结果见开发与验证记录；产物归档不会发布到 ohpm 或创建 Release。
 
-当前未发布候选提供 Kotlin `LiveSdkModule` 与 HAR `GycLiveModule`，注册名为 `GycLiveSdk`；宿主注入当前 UIAbilityContext，账号复用既有 GycLiveClient。原始 IM 回调复用 LiveImObserver，业务消息解析、页面导航和窗口策略留宿主。Renderer 配套为 2.29.1，不能混用旧 HAR。
+当前版本提供 Kotlin `LiveSdkModule` 与 HAR `GycLiveModule`，注册名为 `GycLiveSdk`；宿主注入当前 UIAbilityContext，账号复用既有 GycLiveClient。原始 IM 回调复用 LiveImObserver，业务消息解析、页面导航和窗口策略留宿主。Renderer 配套为 2.29.1，不能混用旧 HAR。
