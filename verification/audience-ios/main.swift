@@ -8,13 +8,14 @@ class LegacyObserver: GycAudiencePlayerObserver {
     var listCounts: [Int32] = []
     var members = 0
     var joined: (() -> Void)?
+    var ended: (() -> Void)?
     var failed: (() -> Void)?
     var events: [String] = []
     func onJoinSucceeded() { events.append("joined"); joined?() }
     func onPlaybackError(code: Int32) { events.append("error \(code)") }
     func onLiveInfo(roomId: String, liveName: String, notice: String, ownerId: String, ownerName: String, ownerAvatarUrl: String) {}
     func onJoinFailed(code: Int32, message: String) { events.append("join failed \(code)"); failed?() }
-    func onLiveEnded() { events.append("ended") }
+    func onLiveEnded() { events.append("ended"); ended?() }
     func onKickedOut() { events.append("kicked") }
     func onInteractionReady() { events.append("ready") }
     func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String, senderName: String, senderAvatarUrl: String, content: String) {}
@@ -54,6 +55,9 @@ MainActor.assumeIsolated {
     countSession.setAudienceListSubscribed(false)
     countSession.bind(liveID: "count-regression", observer: countObserver)
     let countStore = LiveAudienceStore.stores["count-regression"]!
+    assert(countStore.fetches == 1, "A zero initial count must prime the store once")
+    countSession.refreshAudience()
+    countSession.setAudienceListSubscribed(false)
     countStore.state.value.audienceCount = 3
     drain()
     let beforeList = countObserver.counts.count
@@ -63,14 +67,20 @@ MainActor.assumeIsolated {
     countStore.state.value.audienceCount = 1
     drain()
     assert(countObserver.counts.last == 1, "Independent count ignores the old cached roster")
+    countSession.setAudienceListSubscribed(true)
+    assert(countStore.fetches == 1, "Opening waits for the initial fetch")
+    countStore.completeFetch(users: [LiveUserInfo("bootstrap")])
+    assert(countStore.fetches == 2 && countObserver.lists.isEmpty)
+    countStore.completeFetch(users: [LiveUserInfo("opened")])
+    assert(countObserver.lists == [["opened"]])
     countSession.reset()
 
     let session = AtomicXAudienceInteractionSession(), observer = CountObserver()
     session.setAudienceListSubscribed(false)
-    session.bind(liveID: "A", observer: observer)
-    let store = LiveAudienceStore.stores["A"]!
-    store.state.value.audienceList = [LiveUserInfo("cached")]
+    let store = LiveAudienceStore.create(liveID: "A")
     store.state.value.audienceCount = 10
+    session.bind(liveID: "A", observer: observer)
+    store.state.value.audienceList = [LiveUserInfo("cached")]
     store.liveAudienceEventPublisher.send(.onAudienceJoined(LiveUserInfo("member")))
     drain()
     assert(store.fetches == 0 && observer.lists.isEmpty && observer.counts.last == 10 && observer.members == 1)
@@ -142,8 +152,9 @@ MainActor.assumeIsolated {
     assert(observer.lists.last == ["new-room"])
     session.setAudienceListSubscribed(false)
     session.reset()
+    let closedStore = LiveAudienceStore.create(liveID: "C")
+    closedStore.state.value.audienceCount = 5
     session.bind(liveID: "C", observer: observer)
-    let closedStore = LiveAudienceStore.stores["C"]!
     assert(closedStore.fetches == 0, "Closed preference survives rebind")
     session.resetAudienceListSubscription()
     assert(closedStore.fetches == 1)
@@ -545,4 +556,32 @@ MainActor.assumeIsolated {
         assert(completion.completed && observer.events == expected && AtomicPlayer.operations.isEmpty)
     }
     print("Pending join: logout, cancellation, room termination and late replies: PASS")
+}
+
+MainActor.assumeIsolated {
+    let client = GycLiveClient.shared, store = LiveListStore.shared, cloud = TRTCCloud.sharedInstance()
+    for mode in [GycLivePlaybackMode.auto, .trtc] {
+        store.operations = []
+        let observer = LegacyObserver(), completion = ReleaseCallback()
+        let view = client.makeAudienceView(liveId: "host-ended", playbackMode: mode, observer: observer)
+        store.pendingJoin?(.success(LiveInfo(liveID: "host-ended")))
+        drain()
+        // KMP 可在终态回调内同步释放，必须先确定当前房间已由 Store 自动清理。
+        observer.ended = { client.releaseAudienceView(view: view, callback: completion) }
+        store.liveListEventPublisher.send(.onLiveEnded("host-ended", 0, ""))
+        drain()
+        assert(observer.events == ["joined", "ready", "ended"])
+        assert(completion.completed && store.operations == ["join host-ended"])
+        assert(cloud.delegate == nil && cloud.operations.last == "mode true true")
+        let next = client.makeAudienceView(liveId: "next", playbackMode: mode, observer: LegacyObserver())
+        store.pendingJoin?(.success(LiveInfo(liveID: "next")))
+        drain()
+        let normal = ReleaseCallback()
+        client.releaseAudienceView(view: next, callback: normal)
+        assert(!normal.completed && store.operations == ["join host-ended", "join next", "leave"])
+        store.pendingLeave?(.success(()))
+        drain()
+        assert(normal.completed)
+    }
+    print("Host end releases joined shared playback without duplicate leave and preserves next exit: PASS")
 }

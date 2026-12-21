@@ -29,6 +29,7 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
     private let liveID: String
     private let receive: (LivePlayerEvents.Event) -> Void
     private var source: Source
+    var endedAfterJoin = false
     private var owner = ""
     private var videos = Set<String>()
     private var audios = Set<String>()

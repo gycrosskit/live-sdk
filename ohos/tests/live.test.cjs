@@ -38,6 +38,10 @@ function fixture() {
   const live = { listeners: new Set(), join: null, leaveError: null, liveState: { currentLive: { liveID: '' } },
     addLiveListListener(listener) { this.listeners.add(listener); },
     removeLiveListListener(listener) { this.listeners.delete(listener); },
+    endLive(id) {
+      for (const listener of this.listeners) listener.onLiveEnded(id);
+      if (this.liveState.currentLive.liveID === id) this.liveState.currentLive = { liveID: '' };
+    },
     async joinLive(id) {
       calls.push(['joinLive', id], ['join', id]); this.id = id;
       if (this.join) await this.join.promise;
@@ -50,7 +54,7 @@ function fixture() {
       if (this.leaveError) throw this.leaveError;
       this.liveState.currentLive = { liveID: '' };
     },
-    async fetchLiveInfo(id) { calls.push(['fetchInfo', id]); if (this.infoError) throw this.infoError; return { liveID: id, liveName: id, notice: '', liveOwner: { userID: 'host', userName: '', avatarURL: '' } }; },
+    async fetchLiveInfo(id) { calls.push(['fetchInfo', id]); if (this.infoError) throw this.infoError; return { liveID: id, liveName: id, notice: '', liveOwner: { userID: 'host', userName: '', avatarURL: '' }, ...this.override }; },
   };
 
   const cloud = {
@@ -58,6 +62,18 @@ function fixture() {
     addCallback(listener) { this.callbacks.add(listener); calls.push(['listen']); },
     removeCallback(listener) { this.callbacks.delete(listener); calls.push(['detach']); },
     setDefaultStreamRecvMode(audio, video) { calls.push(['recv', audio, video]); },
+    enterRoom(params, scene) {
+      calls.push(['enterRoom', { ...params }, scene]);
+      const [listener] = this.callbacks;
+      if (this.entering) this.entering.promise.then(result => listener.onEnterRoom(result));
+      else listener.onEnterRoom(1);
+    },
+    exitRoom() {
+      calls.push(['exitRoom']);
+      const [listener] = this.callbacks;
+      if (this.exiting) this.exiting.promise.then(() => listener.onExitRoom(0));
+      else listener.onExitRoom(0);
+    },
     muteRemoteAudio(id, mute) { calls.push(['mute', id, mute]); },
     setRemoteRenderParams() {},
     startRemoteView(...args) { calls.push(['startRemoteView', ...args]); },
@@ -66,6 +82,7 @@ function fixture() {
   };
   const trtc = { getTRTCShareInstance() { calls.push(['cloud']); return cloud; },
     TRTCVideoStreamType: { TRTCVideoStreamTypeBig: 0 }, TRTCVideoFillMode: { TRTCVideoFillMode_Fit: 1 },
+    TRTCParams: class {}, TRTCAppScene: { TRTCAppSceneLIVE: 1 }, TRTCRoleType: { TRTCRoleAudience: 21 },
     TRTCRenderParams: class {} };
   class Player {
     constructor() { calls.push(['newPlayer']); }
@@ -1116,9 +1133,10 @@ test('returning to foreground during system PiP close waits for STOPPED without 
 });
 
 
-test('delta observation sends count changes without reading or fetching the unsubscribed audience list', async () => {
+test('delta observation with a positive count does not read or fetch the unsubscribed audience list', async () => {
   const f = fixture(); const { view, events } = await joinedView(f, true);
   const source = f.audience.liveAudienceState.audienceList;
+  f.audience.liveAudienceState.audienceCount = 3;
   source.getAllData = () => { throw new Error('unsubscribed audience must not be converted'); };
   view.call('sdkObserve', '{"generation":1}', null); await tick();
   assert.equal(source.listeners.size, 0);
@@ -1128,7 +1146,7 @@ test('delta observation sends count changes without reading or fetching the unsu
   const [listener] = f.audience.listeners;
   listener.onAudienceJoined({ userID: 'member', userName: 'Member', avatarURL: '' });
   listener.onAudienceMessageDisabled({ userID: 'viewer' }, true);
-  assert.deepEqual(events.filter(e => e.type === 'audienceCount').map(e => [e.count, e.generation]), [[0, 1], [42, 1]]);
+  assert.deepEqual(events.filter(e => e.type === 'audienceCount').map(e => [e.count, e.generation]), [[3, 1], [42, 1]]);
   assert.equal(events.some(e => e.type === 'audience'), false);
   assert.equal(events.some(e => e.type === 'memberChanged' && e.joined), true);
   assert.equal(events.some(e => e.type === 'messageDisabled' && e.disabled), true);
@@ -1508,29 +1526,35 @@ test('OHOS diagnostic extraction preserves null and undefined SDK rejection valu
   }
 });
 
-async function playbackFixture(playbackMode, pending = false) {
+async function playbackFixture(playbackMode, pending = false, pendingEnter = false) {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
   const view = new f.View(); const events = []; const replies = [];
   view.setProp('nativeLiveEvent', e => events.push(e)); view.attach();
   if (pending) f.live.join = deferred();
+  if (pendingEnter) f.cloud.entering = deferred();
   view.call('sdkJoin', JSON.stringify({ generation: 1, liveId: 'A', diagnosticEnabled: true, playbackMode }), r => replies.push(r));
   await tick();
   const [listener] = f.cloud.callbacks;
   return { ...f, view, events, replies, listener, session: view.session, named: name => f.calls.filter(c => c[0] === name) };
 }
 
-test('AUTO shares one join, retains early sources, validates bound host Big, and stops Atomic before audio', async () => {
-  const { view, session, calls, named, listener, live, replies, events, playerEvents } = await playbackFixture(undefined, true);
+test('AUTO joins one interactive channel and one media room, retains early sources, validates bound host Big, and stops Atomic before audio', async () => {
+  const { view, session, calls, named, listener, cloud, replies, events, playerEvents } = await playbackFixture(undefined, false, true);
   assert.equal(view.trtcSession, session); assert.equal(view.playerSession, session);
   assert.deepEqual(named('recv'), [['recv', false, false]]);
-  assert.ok(calls.findIndex(c => c[0] === 'listen') < calls.findIndex(c => c[0] === 'joinLive'));
-  assert.equal(named('joinChannel').length, 0);
+  assert.ok(calls.findIndex(c => c[0] === 'listen') < calls.findIndex(c => c[0] === 'enterRoom'));
+  assert.deepEqual(named('joinChannel'), [['joinChannel', 'A']]);
+  assert.equal(named('joinLive').length, 0);
+  assert.deepEqual(named('enterRoom'), [['enterRoom', {
+    sdkAppId: 123, userId: 'viewer', userSig: 'sig', roomId: 0, strRoomId: 'A', role: 21,
+  }, 1]]);
   for (const user of ['guest', 'host']) {
     listener.onUserVideoAvailable(user, true); listener.onUserAudioAvailable(user, true);
   }
   const [oldPlayer] = playerEvents;
-  assert.equal(named('play').length, 0);
-  live.join.resolve(); await tick();
+  assert.equal(replies[0].success, true);
+  assert.equal(named('startRemoteView').length, 0);
+  cloud.entering.resolve(1); await tick();
   assert.equal(replies[0].ownerId, 'host');
   assert.deepEqual(named('play'), [['play', 'livekit://liveid=A']]);
   listener.onFirstVideoFrame('host', 0, 640, 360);
@@ -1550,16 +1574,16 @@ test('AUTO shares one join, retains early sources, validates bound host Big, and
   assert.equal(view.playerSession, null); assert.equal(view.trtcSession, session);
   assert.deepEqual(named('mute'), [['mute', 'host', false]]);
   assert.ok(calls.findIndex(c => c[0] === 'stop') < calls.findIndex(c => c[0] === 'mute'));
-  assert.equal(playerEvents.size, 0);
+  assert.equal(playerEvents.size, 1);
   const eventCount = events.length;
   latePlayer('A', '{"type":"onPlayerError"}'); session.audienceRenderer.onMixStreamViewCreated('stale');
   assert.equal(events.length, eventCount);
   assert.equal(named('leaveLive').length, 0);
   view.onDestroy(); await tick();
-  assert.equal(named('stop').length, 1); assert.equal(named('leaveChannel').length, 0);
-  assert.equal(named('leaveLive').length, 1); assert.deepEqual(named('recv').at(-1), ['recv', true, true]);
+  assert.equal(named('stop').length, 1); assert.equal(named('leaveChannel').length, 1);
+  assert.equal(named('exitRoom').length, 1); assert.equal(named('leaveLive').length, 0); assert.deepEqual(named('recv').at(-1), ['recv', true, true]);
   assert.deepEqual(named('mute').at(-1), ['mute', 'host', true]);
-  assert.equal(oldPlayer, undefined);
+  assert.equal(oldPlayer, latePlayer); assert.equal(playerEvents.size, 0);
 });
 
 test('AUTO host FPS can win without audio. Late audio and source restarts follow only the owner', async () => {
@@ -1597,14 +1621,180 @@ test('AUTO locks only room-scoped PLAYING or positive Atomic FPS before TRTC evi
     room.onLiveEnded('other'); room.onKickedOutOfLive('A', 0, 'removed'); room.onLiveEnded('A');
     assert.deepEqual(events.filter(e => ['kickedOut', 'ended'].includes(e.type)).map(e => e.type), ['kickedOut']);
     view.onDestroy(); await tick();
-    assert.equal(live.listeners.size, 0); assert.equal(named('leaveLive').length, 1);
+    assert.equal(live.listeners.size, 0); assert.equal(named('leaveLive').length, 0);
   }
 });
 
-test('forced TRTC never creates a player and moves the owner output to PiP then back', async () => {
+test('AUTO retires the probe on mixed playback and serializes reentry behind both outstanding callbacks', async () => {
+  for (const pendingEnter of [true, false]) {
+    const { cloud, view, playerState, named, listener, events } = await playbackFixture('AUTO', false, pendingEnter);
+    cloud.exiting = deferred();
+    playerState('A');
+    assert.equal(named('exitRoom').length, pendingEnter ? 0 : 1);
+    assert.equal(named('leaveChannel').length, 0);
+    let next;
+    view.call('sdkJoin', '{"generation":2,"liveId":"B","playbackMode":"ATOMIC_PLAYER"}', r => next = r);
+    await tick();
+    assert.equal(named('joinChannel').length, 1);
+    if (pendingEnter) { cloud.entering.resolve(1); await tick(); }
+    assert.equal(named('exitRoom').length, 1);
+    assert.equal(named('detach').length, 0);
+    assert.deepEqual(named('recv'), [['recv', false, false]]);
+    assert.equal(next, undefined);
+    cloud.exiting.resolve(); await tick();
+    assert.equal(next.success, true);
+    assert.deepEqual(named('joinChannel'), [['joinChannel', 'A'], ['joinChannel', 'B']]);
+    assert.deepEqual(named('recv').at(-1), ['recv', true, true]);
+    assert.equal(named('detach').length, 1);
+    const count = events.length;
+    listener.onExitRoom(2); listener.onUserVideoAvailable('host', true);
+    assert.equal(events.length, count);
+    view.onDestroy(); await tick();
+    assert.equal(named('exitRoom').length, 1);
+  }
+});
+
+test('forced TRTC invalidation during entry never starts media and a new room waits for exit', async () => {
+  const { view, cloud, listener, session, named, replies } = await playbackFixture('TRTC', false, true);
+  session.trtc.setSurface(true);
+  listener.onUserVideoAvailable('host', true); listener.onUserAudioAvailable('host', true);
+  view.call('sdkInvalidateJoin', '{"generation":1}', null);
+  cloud.exiting = deferred();
+  let left;
+  view.call('sdkLeave', '{"generation":1}', reply => left = reply);
+  const next = deferred();
+  view.call('sdkJoin', '{"generation":2,"liveId":"B","playbackMode":"ATOMIC_PLAYER"}', next.resolve);
+  await tick();
+  assert.equal(named('joinChannel').length, 1);
+  assert.equal(named('exitRoom').length, 0);
+  cloud.entering.resolve(1); await tick();
+  assert.equal(replies[0].success, false);
+  assert.equal(left, undefined);
+  assert.equal(named('exitRoom').length, 1);
+  assert.equal(named('joinChannel').length, 1);
+  assert.equal(named('mute').length, 0);
+  assert.equal(named('startRemoteView').length, 0);
+  cloud.exiting.resolve();
+  assert.equal((await next.promise).success, true);
+  assert.equal(left.success, true);
+  assert.equal(named('joinChannel').length, 2);
+  view.onDestroy(); await tick();
+});
+
+test('AUTO ignores late owner frames and FPS after the probe exits with a server error', async () => {
+  const { view, session, listener, named, playerState } = await playbackFixture('AUTO');
+  session.trtc.setSurface(true);
+  listener.onUserVideoAvailable('host', true);
+  assert.equal(named('startRemoteView').length, 1);
+  listener.onExitRoom(3);
+  listener.onFirstVideoFrame('host', 0, 640, 360);
+  listener.onStatistics({ remoteStatisticsArray: [{ userId: 'host', streamType: 0, frameRate: 25 }] });
+  assert.equal(named('stop').length, 0);
+  playerState('A');
+  assert.equal(view.playerSession, session);
+  assert.equal(view.trtcSession, null);
+  view.onDestroy(); await tick();
+  assert.equal(named('exitRoom').length, 0);
+  assert.equal(named('detach').length, 1);
+});
+
+test('TRTC passive exit maps terminal reasons once across media, channel and list callbacks', async () => {
+  for (const [reason, terminal] of [[2, 'ended'], [1, 'kickedOut']]) {
+    const { view, listener, playerEvent, live, named, events } = await playbackFixture('TRTC');
+    listener.onExitRoom(reason);
+    assert.equal(events.at(-1).type, terminal);
+    playerEvent('A', { type: 'onLiveEnded' });
+    live.endLive('A');
+    assert.deepEqual(events.filter(e => ['ended', 'kickedOut', 'playbackError'].includes(e.type)).map(e => e.type), [terminal]);
+    view.onDestroy(); await tick();
+    assert.equal(named('exitRoom').length, 0);
+    assert.equal(named('leaveChannel').length, 1);
+    assert.equal(named('detach').length, 1);
+  }
+});
+
+test('TRTC winner retains room-scoped channel terminals while ignoring unused player errors', async () => {
+  const { session, listener, view, events, live, playerEvent } = await playbackFixture('AUTO');
+  session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true);
+  listener.onFirstVideoFrame('host', 0, 640, 360);
+  assert.equal(view.playerSession, null);
+  const before = events.length;
+  playerEvent('B', { type: 'onKickedOut' });
+  playerEvent('A', { type: 'onPlayerError', code: -99 });
+  playerEvent('A', { type: 'onKickedOut', message: 'removed' });
+  live.endLive('A'); listener.onExitRoom(2);
+  assert.deepEqual(events.slice(before).map(e => e.type), ['kickedOut']);
+  view.onDestroy(); await tick();
+});
+
+test('AUTO reports the latest player failure when both paths fail in either order', async () => {
+  for (const playerFirst of [true, false]) {
+    const { view, cloud, events, playerEvent } = await playbackFixture('AUTO', false, true);
+    const failures = () => events.filter(e => e.type === 'playbackError');
+    const fail = () => playerEvent('A', { type: 'onPlayerError', code: -2301, message: 'play failed' });
+    if (playerFirst) {
+      playerEvent('A', { type: 'onPlayerError', code: -1 });
+      fail();
+      playerEvent('B', { type: 'onPlayerError', code: -2 });
+    }
+    assert.equal(failures().length, 0);
+    cloud.entering.resolve(-7); await tick();
+    if (!playerFirst) fail();
+    assert.deepEqual(failures().map(e => [e.generation, e.code, e.message]), [[1, -2301, 'play failed']]);
+    view.onDestroy(); await tick();
+    assert.equal(failures().length, 1);
+  }
+});
+
+test('AUTO discards probe errors on either successful route, host end or replacement', async () => {
+  for (const outcome of ['player', 'trtc', 'ended', 'replaced']) {
+    const { view, cloud, events, playerEvent, playerState, session, listener, live } = await playbackFixture('AUTO', false, true);
+    playerEvent('A', { type: 'onPlayerError', code: -2301 });
+    if (outcome === 'player') playerState('A');
+    if (outcome === 'ended') live.endLive('A');
+    let next;
+    if (outcome === 'replaced') {
+      view.call('sdkJoin', '{"generation":2,"liveId":"A","playbackMode":"ATOMIC_PLAYER"}', reply => next = reply);
+      await tick();
+    }
+    cloud.entering.resolve(outcome === 'trtc' ? 1 : -7); await tick();
+    if (outcome === 'trtc') {
+      session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true);
+      listener.onFirstVideoFrame('host', 0, 640, 360);
+      assert.equal(view.playerSession, null);
+    }
+    if (outcome === 'player') assert.equal(view.trtcSession, null);
+    if (outcome === 'ended') assert.equal(events.at(-1).type, 'ended');
+    if (outcome === 'replaced') { await tick(); assert.equal(next.success, true); }
+    view.onDestroy(); await tick();
+    assert.equal(events.some(e => e.type === 'playbackError'), false);
+  }
+});
+
+test('TRTC entry failure rejects forced media but preserves the AUTO channel and player', async () => {
+  for (const mode of ['TRTC', 'AUTO']) {
+    const { view, cloud, replies, named, listener, session } = await playbackFixture(mode, false, true);
+    session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true);
+    assert.equal(named('startRemoteView').length, 0);
+    assert.equal(replies.length, mode === 'TRTC' ? 0 : 1);
+    cloud.entering.resolve(-7); await tick();
+    assert.equal(replies[0].success, mode === 'AUTO');
+    if (mode === 'AUTO') {
+      assert.equal(view.trtcSession, null);
+      assert.equal(view.playerSession, session);
+      assert.equal(named('stop').length, 0);
+    }
+    view.onDestroy(); await tick();
+    assert.equal(named('exitRoom').length, 0);
+    assert.equal(named('leaveChannel').length, 1);
+    assert.equal(cloud.callbacks.size, 0);
+  }
+});
+
+test('forced TRTC creates only an interactive channel and moves the owner output to PiP then back', async () => {
   const { view, session, named, listener, pip, client } = await playbackFixture('TRTC');
-  assert.equal(view.playerSession, null); assert.equal(named('newPlayer').length, 0);
-  assert.equal(named('joinLive').length, 1); assert.equal(named('joinChannel').length, 0);
+  assert.equal(view.playerSession, null); assert.equal(named('newPlayer').length, 1);
+  assert.equal(named('joinLive').length, 0); assert.equal(named('joinChannel').length, 1);
   session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true); listener.onUserAudioAvailable('host', true);
   assert.deepEqual(named('mute'), [['mute', 'host', false]]);
   let reply; view.call('enterPictureInPicture', '{"wideContent":true}', r => reply = r); await tick();
@@ -1614,7 +1804,8 @@ test('forced TRTC never creates a player and moves the owner output to PiP then 
   await client.restorePictureInPicture();
   assert.deepEqual(named('updateRemoteView').map(c => c.slice(1)), [['host', 0, surface.viewId], ['host', 0, session.trtc.viewId]]);
   view.onDestroy(); await tick();
-  assert.equal(named('leaveLive').length, 1); assert.equal(named('play').length, 0);
+  assert.equal(named('leaveLive').length, 0); assert.equal(named('play').length, 0);
+  assert.equal(named('exitRoom').length, 1); assert.equal(named('leaveChannel').length, 1);
 });
 
 test('forced Atomic retains joinChannel and never touches shared TRTC or joinLive. Invalid modes are rejected', async () => {
@@ -1631,16 +1822,17 @@ test('forced Atomic retains joinChannel and never touches shared TRTC or joinLiv
 });
 
 test('AUTO stop failure never unmutes and late callbacks cannot switch routes after a same-room restart', async () => {
-  const { view, session, named, listener, live, events, calls } = await playbackFixture();
+  const { view, session, named, listener, live, cloud, events, calls } = await playbackFixture();
   session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true); listener.onUserAudioAvailable('host', true);
   session.player.stopPlay = () => { throw new Error('stop failed'); };
   listener.onFirstVideoFrame('host', 0, 640, 360);
   assert.equal(named('mute').length, 0); assert.equal(events.filter(e => e.type === 'playbackError').length, 1);
   const [oldRoom] = live.listeners;
-  live.leaving = deferred();
+  cloud.exiting = deferred();
   view.call('sdkJoin', '{"generation":2,"liveId":"A","playbackMode":"ATOMIC_PLAYER"}', null);
-  await tick(); assert.equal(named('joinChannel').length, 0);
-  live.leaving.resolve(); await tick(); assert.equal(named('joinChannel').length, 1);
+  await tick(); assert.equal(named('joinChannel').length, 1);
+  assert.equal(named('exitRoom').length, 1);
+  cloud.exiting.resolve(); await tick(); assert.equal(named('joinChannel').length, 2);
   const count = calls.length; const eventCount = events.length;
   listener.onUserAudioAvailable('host', true); listener.onFirstVideoFrame('host', 0, 640, 360); oldRoom.onLiveEnded('A');
   assert.equal(calls.length, count); assert.equal(events.length, eventCount);
@@ -1650,17 +1842,18 @@ test('AUTO stop failure never unmutes and late callbacks cannot switch routes af
 test('AUTO validates metadata and exits pending joins without playing or activating expired listeners', async () => {
   for (const action of ['exit', 'ended', 'wrongRoom', 'noOwner']) {
     const { view, session, named, listener, live, cloud } = await playbackFixture(undefined, true);
-    session.trtc.setSurface(true); listener.onUserVideoAvailable('host', true);
+    session.trtc.setSurface(true); assert.equal(listener, undefined);
     if (action === 'exit') view.onDestroy();
-    if (action === 'ended') [...live.listeners][0].onLiveEnded('A');
+    if (action === 'ended') live.endLive('A');
     if (action === 'wrongRoom') live.override = { liveID: 'B' };
     if (action === 'noOwner') live.override = { liveOwner: { userID: '' } };
     live.join.resolve(); await tick();
     if (action !== 'exit') view.onDestroy();
     await tick();
     assert.equal(named('play').length, 0); assert.equal(named('startRemoteView').length, 0);
-    assert.equal(named('leaveLive').length, 1); assert.equal(cloud.callbacks.size, 0); assert.equal(live.listeners.size, 0);
-    assert.deepEqual(named('recv').at(-1), ['recv', true, true]);
+    assert.equal(live.liveState.currentLive.liveID, '');
+    assert.equal(named('leaveChannel').length, 1); assert.equal(cloud.callbacks.size, 0); assert.equal(live.listeners.size, 0);
+    assert.equal(named('enterRoom').length, 0); assert.equal(named('recv').length, 0);
   }
 });
 
@@ -1693,10 +1886,9 @@ test('cancelled pending joins return their result without playback and wait for 
     live.join.resolve(); await tick();
     assert.equal(replies.length, 1); assert.equal(replies[0].success, false);
     for (const method of ['play', 'startRemoteView', 'mute', 'leave', 'fetchInfo']) assert.equal(named(method).length, 0);
-    let left; live.leaving = deferred();
+    let left;
     view.call('sdkLeave', '{"generation":1}', r => left = r); await tick();
-    if (mode !== 'ATOMIC_PLAYER') assert.equal(left, undefined);
-    live.leaving.resolve(); await tick(); assert.equal(left.success, true);
+    assert.equal(left.success, true); assert.equal(named('enterRoom').length, 0);
     view.onDestroy(); await tick(); assert.equal(named('leave').length, 1);
   }
 });
@@ -1706,7 +1898,108 @@ test('same-room preview then watch restores volume after the URL binds the live 
   for (const [index, mode] of [undefined, 'AUTO', 'ATOMIC_PLAYER'].entries()) {
     const session = new f.Session('A', index + 1, !mode, () => {}, undefined, false, false, mode);
     await f.client.enter(session);
-    assert.deepEqual(f.calls.slice(-2), [['play', 'livekit://liveid=A'], ['volume', mode ? 100 : 0]]);
+    assert.deepEqual(f.calls.filter(c => ['play', 'volume'].includes(c[0])).slice(-2), [['play', 'livekit://liveid=A'], ['volume', mode ? 100 : 0]]);
     await f.client.leave(session); assert.equal(f.playerStates.size, 0);
+  }
+});
+
+test('LiveListStore host end settles media once without leaving the destroyed room or polling its stores', async () => {
+  for (const route of ['TRTC', 'AUTO']) {
+    const { view, session, events, listener, live, named, audience, timers, cloud, client } = await playbackFixture(route);
+    session.observe();
+    session.trtc.setSurface(true);
+    listener.onUserVideoAvailable('host', true);
+    live.endLive('A');
+    assert.equal(events.at(-1).type, 'ended');
+    const count = events.length;
+    live.endLive('A');
+    audience.liveAudienceState.audienceCount++;
+    for (const timer of timers.values()) timer();
+    session.observe();
+    assert.equal(events.length, count);
+
+    const leave = deferred();
+    view.call('sdkLeave', '{"generation":1}', leave.resolve);
+    view.onDestroy();
+    assert.equal((await leave.promise).success, true);
+    assert.equal(live.liveState.currentLive.liveID, '');
+    assert.equal(named('leaveLive').length, 0);
+    assert.equal(named('leaveChannel').length, 1); assert.equal(named('exitRoom').length, 1);
+    assert.equal(named('stopRemoteView').length, 1);
+    assert.equal(named('stop').length, route === 'AUTO' ? 1 : 0);
+    assert.equal(live.listeners.size, 0);
+    assert.equal(cloud.callbacks.size, 0);
+    assert.equal(audience.listeners.size, 0);
+    assert.equal(timers.size, 0);
+    assert.deepEqual(named('recv').at(-1), ['recv', true, true]);
+    assert.equal(client.isReady(), true);
+  }
+});
+
+test('a matching host end during a queued exit suppresses redundant leave without closing the next room', async () => {
+  const { view, live, named, events } = await playbackFixture('AUTO');
+  const leave = deferred();
+  view.call('sdkLeave', '{"generation":1}', leave.resolve);
+  live.endLive('A');
+  assert.equal((await leave.promise).success, true);
+  assert.equal(events.filter(e => e.type === 'ended').length, 0);
+  assert.equal(named('leaveLive').length, 0);
+  const joined = deferred();
+  view.call('sdkJoin', '{"generation":2,"liveId":"B","playbackMode":"TRTC"}', joined.resolve);
+  assert.equal((await joined.promise).success, true);
+  view.onDestroy(); await tick();
+  assert.equal(named('leaveLive').length, 0);
+  assert.deepEqual(named('leaveChannel'), [['leaveChannel', 'A'], ['leaveChannel', 'B']]);
+  assert.equal(named('exitRoom').length, 2);
+});
+
+test('ordinary exit still awaits onExitRoom once after an unrelated host ends', async () => {
+  const { view, live, cloud, named } = await playbackFixture('AUTO');
+  [...live.listeners][0].onLiveEnded('other');
+  cloud.exiting = deferred();
+  let result;
+  view.call('sdkLeave', '{"generation":1}', reply => result = reply);
+  await tick();
+  assert.equal(result, undefined);
+  assert.deepEqual(named('leaveChannel'), [['leaveChannel', 'A']]);
+  assert.equal(named('exitRoom').length, 1);
+  cloud.exiting.resolve(); await tick();
+  assert.equal(result.success, true);
+  view.onDestroy(); await tick();
+  assert.equal(named('exitRoom').length, 1); assert.equal(named('leaveLive').length, 0);
+});
+
+test('zero initial delta count loads once and rereads count without converting or publishing a roster', async () => {
+  const f = fixture(); const { view, events } = await joinedView(f, true);
+  const requests = pendingAudienceFetches(f);
+  let reads = 0;
+  f.audience.liveAudienceState.audienceList.getAllData = () => { reads++; return []; };
+  view.call('sdkObserve', '{"generation":1}', null);
+  view.call('sdkObserve', '{"generation":1}', null);
+  assert.equal(requests.length, 1);
+  assert.equal(f.barrage.barrageState.messageList.listeners.size, 1);
+  f.audience.liveAudienceState.audienceCount = 31;
+  requests[0].resolve([{ userID: 'cached' }]); await tick();
+  assert.deepEqual(events.filter(e => e.type === 'audienceCount').map(e => e.count), [0, 31]);
+  assert.equal(reads, 0);
+  assert.equal(events.some(e => e.type === 'audience'), false);
+  view.onDestroy(); await tick();
+});
+
+test('roster open during initialization keeps its own request and cannot publish initialization data', async () => {
+  for (const failed of [false, true]) {
+    const f = fixture(); const { view, events } = await joinedView(f, true);
+    const requests = pendingAudienceFetches(f);
+    view.call('sdkObserve', '{"generation":1}', null);
+    view.call('sdkSetAudienceSubscribed', '{"generation":1,"subscribed":true,"audienceRequestId":7}', null);
+    assert.equal(requests.length, 1);
+    if (failed) requests[0].reject(new Error('initial fetch failed'));
+    else requests[0].resolve([{ userID: 'initial' }]);
+    await tick();
+    assert.equal(events.some(e => e.type === 'audience'), false);
+    assert.equal(requests.length, 2);
+    requests[1].resolve([{ userID: 'fresh' }]); await tick();
+    assert.deepEqual(events.filter(e => e.type === 'audience').map(e => [e.audienceRequestId, e.audience[0].id]), [[7, 'fresh']]);
+    view.onDestroy(); await tick();
   }
 });

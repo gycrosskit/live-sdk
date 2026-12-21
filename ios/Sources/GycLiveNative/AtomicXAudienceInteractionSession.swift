@@ -135,8 +135,10 @@ final class AtomicXAudienceInteractionSession {
                 }
             }
             .store(in: &cancellables)
-        if audienceListSubscribed == true { requestAudienceList() }
-        else { refreshAudience() }
+        // 首读无人数时初始化一次 Store。名单关闭时不交付结果，随后打开仍发起独立查询。
+        if audienceListSubscribed != false || audienceStore.state.value.audienceCount == 0 {
+            requestAudienceList()
+        }
 
         observer.onInteractionReady()
     }
@@ -216,7 +218,7 @@ final class AtomicXAudienceInteractionSession {
 
     @MainActor
     private func requestAudienceList() {
-        guard audienceListSubscribed != false, audienceStore != nil else { return }
+        guard audienceStore != nil else { return }
         audienceListRequestGeneration += 1
         audienceListFetchPending = true
         startAudienceListFetch()
