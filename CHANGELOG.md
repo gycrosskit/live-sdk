@@ -1,9 +1,10 @@
 # 更新记录
 
-## 未发布
+## 2.1.1（Maven / iOS Git Pod / OHPM）
 
 - 三端按需名单模式下，首次人数为零时补查一次，不向页面发送未请求的名单。
 - 鸿蒙针对主播关播时的原生崩溃调整 `AUTO` 和 `TRTC`。互动、关播和踢出通过 AtomicPlayer 频道接收，房主音视频可通过 TRTC 观众身份直连，退出已加入的 TRTC 房间时等待 `onExitRoom`。详见[公开房要求与限制](ohos/live-native/README.md#完整观看与静音预览)。
+- 鸿蒙 `AUTO` 探测时，若播放器先报错、随后 TRTC 进房失败，补发最新的播放器错误。任一路已成功选定或会话已结束时不补发。
 - Android 和 iOS 保留共享进房。已入房后收到本房 `onLiveEnded` 时避免重复退房，主动退出和进房在途清理仍等待 SDK 回执。
 
 ## 2.1.0（Maven / iOS Git Pod / OHPM）
