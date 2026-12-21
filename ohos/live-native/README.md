@@ -1,6 +1,6 @@
 # 鸿蒙直播观看接入
 
-`@gycrosskit/live-native@2.1.1` 配套 Maven `live-core` / `live-kuikly:2.1.1`，升级时需同步更新 Kotlin 与 HAR。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
+`@gycrosskit/live-native@2.1.2` 配套 Maven `live-core` / `live-kuikly` 的 `2.1.1`。已接入 2.1.1 的宿主只需更新 HAR。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -9,7 +9,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@2.1.1
+ohpm install @gycrosskit/live-native@2.1.2
 ```
 
 
@@ -48,7 +48,7 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 `AUTO` 和 `TRTC` 复用当前登录在内存中的 UserSig，以观众身份调用 `enterRoom`。组件设置 `roomId = 0`，要求同一 SDKAppId 下的 TRTC 公开房使用 `strRoomId = liveId`，房主身份与直播资料一致且允许订阅。当前未传 `privateMapKey`，不支持需要额外进房凭证的私有房。不要把 UserSig 写入日志、配置或页面参数。直连失败时 `AUTO` 继续尝试播放器，强制 `TRTC` 返回进房失败。
 
-`AUTO` 探测期间仅播放器发声。若当前房号的 `AtomicPlayer.stateChanged` 先报告 `PLAYING` 或正视频帧率，停止 TRTC 视频探测，不启用 TRTC 音频，并释放探测连接。若进房仍在进行，先等进房结果，成功后调用 `exitRoom` 并等 `onExitRoom`。若房主主流先报告正尺寸首帧或正帧率，先停播放器再订阅房主音频，保留频道事件。每次进房只选择一次，无固定等待时间。两路均无视频时不推断房型。
+`AUTO` 探测期间仅播放器发声。若当前房号的 `AtomicPlayer.stateChanged` 先报告 `PLAYING` 或正视频帧率，停止 TRTC 视频探测，不启用 TRTC 音频，并释放探测连接。若进房仍在进行，先等进房结果，成功后调用 `exitRoom` 并等 `onExitRoom`。若房主主流先报告正尺寸首帧或正帧率，先停播放器再订阅房主音频，保留频道事件。若 TRTC 进房失败或在选路前异常退房，继续使用播放器。此时若播放器已报错，补发最近一次播放错误。踢出和关播仍按房间终态处理。每次进房只选择一次，无固定等待时间。两路均无视频时不推断房型。
 
 预览始终使用音量 0 的 AtomicPlayer，只调用 `startPlay`，不进完整频道。完整观看在 `startPlay` 绑定房号后将播放器音量设为 100，避免沿用同房预览的静音状态。播放器与 `AtomicLiveViewImpl` 共用同一 `AtomicLiveView`。TRTC 主路使用独立的 `liteavsdk` XComponent，仅匹配本次查询到的房主。公共层确认 joined 后启用互动。
 

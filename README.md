@@ -6,6 +6,8 @@ Maven 正式版本 [1.1.3](https://github.com/gycrosskit/live-sdk/releases/tag/1
 
 Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费验证边界见[功能与平台差异](docs/功能与平台差异.md#kuikly-版本与宿主选择)。
 
+**鸿蒙 HAR 2.1.2** 修复 `AUTO` 选路时 TRTC 异常退房与播放器报错先后到达导致的错误漏报。Maven 和 iOS Git Pod 保持 `2.1.1`。
+
 **2.1.1** 在三端按需名单模式下，首次读取在线人数为零且尚未请求名单时补查一次。鸿蒙改用互动频道与独立 TRTC 观众连接，要求 TRTC 公开房的字符串房号与 `liveId` 一致。需要额外进房凭证的私有房暂不支持该直连方式。适用范围和验收进度见[当前候选原生播放器与三端边界](docs/功能与平台差异.md#当前候选原生播放器与三端边界)。
 
 **从 2.1.0 起支持三种观看方式。** Maven、iOS Git Pod 和 OHPM 配套升级，发布状态以[版本记录](https://github.com/gycrosskit/live-sdk/releases)及各渠道可用版本为准。 Android、iOS 和鸿蒙完整观看默认 `AUTO`，进房后立即启动 AtomicPlayer，同时探测房主 TRTC 主视频。宿主已知房型时可固定为 `ATOMIC_PLAYER` 或 `TRTC`。静音预览保持原样。见[选择播放方式](docs/接入指南.md#选择播放方式)。
@@ -85,11 +87,11 @@ flowchart TB
 
 Android 最低 API 24。iOS Native 链接的已验证部署基线为 iOS 15，应用同时遵循所选腾讯 SDK 的部署要求。已验证工具链为 Kotlin `2.2.21-1.0.0`、AGP `8.10.1`、当前源码 Kuikly `2.29.1-2.0.21-ohos` / Render `2.29.1`。
 
-鸿蒙宿主在发布后执行 `ohpm install @gycrosskit/live-native@2.1.1`，搭配同版本 Maven 的 OHOS KLIB 使用。见[鸿蒙接入说明](ohos/live-native/README.md)。
+鸿蒙宿主在发布后执行 `ohpm install @gycrosskit/live-native@2.1.2`，搭配 Maven `2.1.1` 的 OHOS KLIB 使用。见[鸿蒙接入说明](ohos/live-native/README.md)。
 
 ## 安装
 
-以下为 `2.1.1` 发布后的安装坐标，发布及精确消费状态见页首。视频 SDK 使用 `live-kuikly`，只使用中立协议或原生会话时依赖 `live-core` 同版本，不依赖根 `live-sdk`：
+以下为 Maven `2.1.1` 的安装坐标，发布及精确消费状态见页首。视频 SDK 使用 `live-kuikly`，只使用中立协议或原生会话时依赖 `live-core` 同版本，不依赖根 `live-sdk`：
 
 ```kotlin
 commonMain.dependencies {

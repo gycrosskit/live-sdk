@@ -9,7 +9,7 @@ inventory = runpy.run_path(str(ROOT / "scripts/maven-publications.py"))
 
 
 class PublicationInventoryTest(unittest.TestCase):
-    def test_live_versions_match_across_maven_pod_and_har(self):
+    def test_release_versions_match_each_channel(self):
         def version(path, pattern):
             matches = re.findall(pattern, (ROOT / path).read_text(), re.MULTILINE)
             self.assertEqual(len(matches), 1, path)
@@ -19,9 +19,12 @@ class PublicationInventoryTest(unittest.TestCase):
         pod = version("GycLiveNative.podspec", r"^\s*s\.version\s*=\s*'([^']+)'")
         har = version("ohos/live-native/oh-package.json5", r'^\s*"version"\s*:\s*"([^"]+)"')
         app = version("ohos/AppScope/app.json5", r'^\s*"versionName"\s*:\s*"([^"]+)"')
-        self.assertEqual(maven, pod)
-        self.assertEqual(maven, har)
+        # 这次只升级鸿蒙原生包，宿主仍使用原有 Kotlin 和 iOS 制品。
+        self.assertEqual("2.1.1", maven)
+        self.assertEqual("2.1.1", pod)
+        self.assertEqual("2.1.2", har)
         self.assertEqual(har, app)
+        self.assertIn(f"`ohpm install @gycrosskit/live-native@{har}`", (ROOT / "README.md").read_text())
         self.assertIn(f"## {har}", (ROOT / "ohos/live-native/CHANGELOG.md").read_text().splitlines())
         self.assertIn(f"ohpm install @gycrosskit/live-native@{har}",
                       (ROOT / "ohos/live-native/README.md").read_text().splitlines())
