@@ -407,8 +407,10 @@ export class NativeLiveSession {
     this.route = preview ? LivePlaybackMode.ATOMIC_PLAYER : mode;
     this.trtc = this.route === LivePlaybackMode.ATOMIC_PLAYER ? null : new TrtcAudience(
       () => this.valid() && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
-      () => this.selectRoute(true), () => this.outputBound('OHOS_TRTC'), code => {
+      () => this.selectRoute(true), () => this.outputBound('OHOS_TRTC'), (code, exited) => {
         if (this.route === LivePlaybackMode.TRTC) this.playbackError(code);
+        // 普通错误之后仍可能出帧，只有被动退房才结束探测。
+        else if (exited) this.selectRoute(false, this.pendingPlayerError);
       }, type => this.onChannelEnded(type));
     this.player = new AtomicPlayer();
     this.playerStopped = this.route === LivePlaybackMode.TRTC;
@@ -451,7 +453,7 @@ export class NativeLiveSession {
     else if (event.type === 'onPlayerError' && !this.selecting && this.route !== LivePlaybackMode.TRTC) {
       const error: LiveNativeEvent = { type: 'playbackError', state: 'FAILED',
         code: typeof event.code === 'number' ? event.code : -1, message: message };
-      // 探测时播放器可能先报错，只有 TRTC 也进房失败才需要补发。
+      // 探测时播放器可能先报错，TRTC 进房失败或探测中异常退房时再补发。
       if (this.route === LivePlaybackMode.AUTO) this.pendingPlayerError = error;
       else this.event(error);
     }

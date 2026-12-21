@@ -4,10 +4,10 @@
 .gitattributes[FC4T]: F:固定文本LF检出以稳定跨平台AOCI字节指纹 | R:- | A:- | S:-
 .gitignore[FC4T]: F:隔离构建、原厂调研包与机器专属Codex配置 | R:- | A:- | S:Git忽略不等于AOCI Scope排除，厂商HAR不进入公开产物
 AGENTS.md[SW8T]: F:规定直播组件自动评审与专项核查的边界、会话归属检查及 AOCI 维护 | R:code:README.md | A:- | S:prepared 与 ownsRuntime 分开判断，旧回调不得影响新房间，release 不得提前放行共享 Store，PiP 受理不能当作浮窗已显示
-CHANGELOG.md[SV5S]: F:记录三端直播版本和 2.1.1 首进人数、关播与探测失败处理 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:鸿蒙直连要求对应的公开房。Android 和 iOS 保留共享进房，仅已加入的本房关播避免重复退出。
+CHANGELOG.md[SV5S]: F:记录三端直播版本沿革和鸿蒙 2.1.2 自动选路错误交付修复 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:2.1.2 只升级 OHPM，Maven 与 iOS Git Pod 沿用 2.1.1。鸿蒙直连要求对应的公开房。
 GycLiveNative.podspec[FV8T]: F:声明 iOS 15 静态 Pod 2.1.1 的默认 Core 和独立 Renderer | R:code:ios/Sources/GycLiveNative/GycLiveClient.swift,code:ios/Sources/GycLiveRenderer/GycLiveRendererView.swift,code:ios/AtomicXCore.podspec.json | A:GycLiveNative | S:源码绑定 native 版本标签。仅 Core 注入 GYC_LIVE_PLAYBACK_MODE，精确依赖 AtomicXCore 5.4.1、IM 9.1.7834 和 LiteAV 13.6.21648。Renderer 可单独安装。
 LICENSE[SG3M]: F:声明Apache2.0许可、再分发义务与免责条款 | R:- | A:- | S:-
-README.md[SI8M]: F:说明直播产品、2.1.1 安装坐标、观看模式及生命周期 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:观看与预览互斥。iOS Core 与 Renderer 使用同一标签，鸿蒙 KLIB 与 HAR 同版，直连要求公开房字符串房号匹配。安装示例不能证明渠道可用。
+README.md[SI8M]: F:说明直播产品、分渠道安装坐标、观看模式及生命周期 | R:code:docs/接入指南.md,code:docs/功能与平台差异.md,code:docs/直播房间配置与弹层.md | A:- | S:观看与预览互斥。iOS Core 与 Renderer 使用同一标签，鸿蒙 KLIB 2.1.1 搭配 HAR 2.1.2，直连要求公开房字符串房号匹配。安装示例不能证明渠道可用。
 build.gradle.kts[FV6T]: F:设置聚合工程 Maven 坐标和各发布物的 Apache POM 许可 | R:code:settings.gradle.kts | A:- | S:默认版本 2.1.1 和组名可分别由 VERSION 与 GROUP 覆盖。产品由子工程发布。
 consumer-rules.pro[FV6T]: F:精确忽略未使用TUICore Push类型及Parcelize二进制注解缺失 | R:code:live-core/build.gradle.kts | A:- | S:不忽略Gson或整个包，其他R8缺失类仍阻断
 gradle.properties[FV3T]: F:配置Gradle内存与AndroidX及非传递资源常量 | R:- | A:- | S:-
@@ -22,11 +22,11 @@ settings.gradle.kts[FV7T]: F:注册core/Kuikly/room-core并限定腾讯Kuikly与
 M19验证记录.md[SQ6T]: F:保留早期共享身份、发布元数据修复和rc.2至rc.6渠道验收记录 | R:code:docs/共享腾讯身份.md | A:- | S:JitPack状态ok不等于全部文件可用；旧标签与缺失项保留，不以本地消费代替远程
 RC迁移说明.md[SV6T]: F:说明移除旧CMP与新增OHOS观看的历史RC迁移边界 | R:code:README.md | A:- | S:旧CMP调用不能只换版本升级；新版本与原生渠道按各自冻结收据验收
 共享腾讯身份.md[SI9T]: F:规定Live与客服共享IM的own/borrow身份、SDKAppId与串行清理合同 | R:code:live-core/src/commonMain/kotlin/io/github/gycrosskit/livesdk/LiveAccountOwnership.kt | A:- | S:真实IM和facade共同核身份，异步资料不参与认证；借用不注销；宿主共用executionMutex但各自Tasks，不持锁等待旧任务
-功能与平台差异.md[SI8M]: F:比较三端观看、互动、诊断与画中画，记录鸿蒙关播崩溃现场和验收边界 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:三种模式自 2.1.0 提供，首次人数补查和鸿蒙直连要求 2.1.1。仅更换频道时普通房没有视频。Android 和 iOS 防重复退房属于预防性修改，双路探测性能需真机对照。
+功能与平台差异.md[SI8M]: F:比较三端观看、互动、诊断与画中画，记录鸿蒙关播及探测错误边界 | R:code:docs/接入指南.md,code:ohos/live-native/README.md | A:- | S:三种模式自 2.1.0 提供，首次人数补查和鸿蒙直连要求 2.1.1。HAR 2.1.2 修复探测中异常退房后的双路失败漏报。Android 和 iOS 防重复退房属于预防性修改，双路探测性能需真机对照。
 完整源码审查.md[SQ6S]: F:保存历史全生产源码审查、PiP及Android布局/快照修复与渠道证据 | R:code:docs/功能与平台差异.md | A:- | S:当前文件导航由AOCI维护；旧CMP/鸿蒙排除结论有固定日期，历史远程版本不代算新候选
-开发与验证.md[SV8M]: F:规定 2.1.1 观看、发布清单、原生编译链接与消费验证入口 | R:code:scripts/build.sh,code:scripts/verify.sh,code:verification/publication/test_inventory.py,code:verification/audience-ios/verify.sh,code:ohos/tests/live.test.cjs | A:- | S:大房、普通房再回大房。首次先不点名单，关播停留弹窗后重进。鸿蒙另验双路失败。替身不证明真实音画，远程消费禁用本地替换。
-接入指南.md[SI8M]: F:说明直播观看模式、账号准备、2.1.1 配套坐标、宿主桥接与停止顺序 | R:code:GycLiveNative.podspec,code:ohos/live-native/README.md,code:docs/功能与平台差异.md | A:- | S:自动选路不推断建房开关。鸿蒙公开房直连失败后 AUTO 仍可能无画面。Android 和 iOS 共享房间主动退出等待回执，已入房的本房关播由 AtomicX 清理。
-直播房间配置与弹层.md[SI8T]: F:说明独立房间配置与弹层职责、2.1.1 安装及按版本核对公开消费的要求 | R:code:live-room-core/build.gradle.kts,code:scripts/maven-publications.py,code:verification/room-consumer/build.gradle.kts | A:- | S:仅允许已注册能力，按房号和递增版本拒旧快照。每版单独核对公开产物和消费，设备及宿主业务另验。历史版本使用对应标签清单。
+开发与验证.md[SV8M]: F:规定鸿蒙 HAR 2.1.2 定测、三端观看、发布清单、编译链接与消费验证入口 | R:code:scripts/build.sh,code:scripts/verify.sh,code:verification/publication/test_inventory.py,code:verification/audience-ios/verify.sh,code:ohos/tests/live.test.cjs | A:- | S:大房、普通房再回大房。首次先不点名单，关播停留弹窗后重进。鸿蒙异常退房与播放器失败两种顺序均仅报一次。替身不证明真实音画，远程消费禁用本地替换。
+接入指南.md[SI8M]: F:说明直播观看模式、账号准备、Maven 与 Pod 2.1.1 配套 HAR 2.1.2、宿主桥接与停止顺序 | R:code:GycLiveNative.podspec,code:ohos/live-native/README.md,code:docs/功能与平台差异.md | A:- | S:自动选路不推断建房开关。鸿蒙公开房直连失败后 AUTO 仍可能无画面。Android 和 iOS 共享房间主动退出等待回执，已入房的本房关播由 AtomicX 清理。
+直播房间配置与弹层.md[SI8T]: F:说明独立房间配置与弹层职责、Maven 2.1.1 安装及按版本核对公开消费的要求 | R:code:live-room-core/build.gradle.kts,code:scripts/maven-publications.py,code:verification/room-consumer/build.gradle.kts | A:- | S:仅允许已注册能力，按房号和递增版本拒旧快照。每版单独核对公开产物和消费，设备及宿主业务另验。历史版本使用对应标签清单。
 腾讯鸿蒙AtomicPlayer问题反馈.md[SI7T]: F:保留脱敏AtomicPlayer黑屏复现、TRTC对照及建房参数定位与回归条件 | R:code:docs/功能与平台差异.md | A:- | S:全进程首帧不能证明指定播放器成功；公开材料不含UserSig/真实房间与签名，临时TRTC绕行不当正式方案
 腾讯鸿蒙直播SDK调研.md[SI6S]: F:保存5.1.0协议缺口调查和5.2.2新增直播API的历史证据 | R:code:docs/功能与平台差异.md | A:- | S:不得用旧包缺口外推新版本，也不能由liveId猜TRTC房间/URL/权限；业务成员与媒体进房需分别验证
 验证记录.md[SQ6T]: F:保存早期源码、真实SDK链接、Git Pod与Maven消费验收历史 | R:code:docs/开发与验证.md | A:- | S:旧OHOS排除及CMP结果按日期解释，编译/替身/发布不表示设备音画或账号业务通过
@@ -179,7 +179,7 @@ LiveOverlayTest.kt[TW7T]: F:锁定过期队列不恢复、重复key替换及移�
 LiveRoomConfigurationTest.kt[TC8T]: F:验证坏配置回退、注册能力边界和房间版本隔离及语言回退 | R:code:live-room-core/src/commonMain/kotlin/com/dgtang/live/room/LiveRoomConfiguration.kt | A:LiveRoomConfigurationTest | S:坏entry不能撤销明确disabled；空列表只隐藏入口，不关业务能力；HTTP图片仍支持
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/AppScope/===
-app.json5[FV3T]: F:声明鸿蒙直播工程包名、厂商及 2.1.1 应用版本 | R:code:ohos/build-profile.json5,code:ohos/live-native/oh-package.json5 | A:- | S:versionName 与 HAR 版本一致。
+app.json5[FV3T]: F:声明鸿蒙直播工程包名、厂商及 2.1.2 应用版本 | R:code:ohos/build-profile.json5,code:ohos/live-native/oh-package.json5 | A:- | S:versionName 与 HAR 版本一致。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/===
 build-profile.json5[FV6T]: F:登记直播HAR产品、目标API22与兼容API14 | R:code:ohos/live-native/build-profile.json5 | A:- | S:兼容版本随AtomicXCore最低要求声明，不能以构建成功代设备验收
@@ -190,26 +190,26 @@ oh-package.json5[FV3T]: F:声明OHOS直播根工程模型与描述 | R:code:ohos
 hvigor-config.json5[FV4T]: F:固定OHOS构建模型26与执行/日志配置入口 | R:code:ohos/hvigorfile.ts | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/===
-CHANGELOG.md[SV5T]: F:记录鸿蒙 HAR 历史以及 2.1.1 关播修复、选路和初始人数补查 | R:code:ohos/live-native/README.md | A:- | S:同步升级 Maven 和 HAR。直连限匹配的公开房，混流胜出立即退出探测房，切房等待回执。
+CHANGELOG.md[SV5T]: F:记录鸿蒙 HAR 历史以及 2.1.2 探测异常退房错误补发 | R:code:ohos/live-native/README.md | A:- | S:HAR 2.1.2 搭配 Maven 2.1.1。直连限匹配的公开房，混流胜出立即退出探测房，切房等待回执。
 Index.ets[EI7T]: F:导出鸿蒙观看模式、直播客户端、Renderer 节点与 ArkUI 入口 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:LivePlaybackMode,GycLiveClient,GycLiveView,createGycLiveView,KuiklyRenderBaseView,GycLiveModule | S:内部 NativeLiveSession 不作为宿主业务接口导出。
 LICENSE[SG3M]: F:随直播HAR分发Apache2.0许可与免责条款 | R:code:LICENSE | A:- | S:-
-README.md[SI9T]: F:说明鸿蒙 2.1.1 HAR 安装、互动频道、TRTC 观众直连、名单和画中画验收 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/TrtcAudience.ets | A:- | S:完整观看由 joinChannel 接收互动。直连要求同一 SDKAppId 且公开房 strRoomId 等于 liveId，不提供 privateMapKey。混流胜出即释放探测连接，等在途进房结算和退房回执。自动选路后才可进入 PiP。
+README.md[SI9T]: F:说明鸿蒙 2.1.2 HAR 安装、互动频道、TRTC 观众直连、自动选路失败、名单和画中画验收 | R:code:ohos/live-native/oh-package.json5,code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/TrtcAudience.ets | A:- | S:搭配 Maven 2.1.1。完整观看由 joinChannel 接收互动。直连要求同一 SDKAppId 且公开房 strRoomId 等于 liveId，不提供 privateMapKey。混流胜出即释放探测连接，等在途进房结算和退房回执。自动选路后才可进入 PiP。探测异常退房时保留播放器，关播和踢出仍为房间终态。
 build-profile.json5[FV3T]: F:声明直播HAR的stageMode与默认Harmony目标 | R:code:ohos/build-profile.json5 | A:- | S:-
 hvigorfile.ts[EV3T]: F:为原生直播模块启用官方harTasks | R:code:ohos/live-native/build-profile.json5 | A:- | S:-
-oh-package.json5[FV8T]: F:声明鸿蒙直播 2.1.1 HAR 的包身份、导出入口与运行依赖 | R:code:ohos/live-native/Index.ets | A:- | S:固定 AtomicX 5.3.6、IM 9.1.7834、LiteAV 13.6.9323 和 Renderer 2.29.1，组件许可不覆盖厂商 SDK。
+oh-package.json5[FV8T]: F:声明鸿蒙直播 2.1.2 HAR 的包身份、导出入口与运行依赖 | R:code:ohos/live-native/Index.ets | A:- | S:固定 AtomicX 5.3.6、IM 9.1.7834、LiteAV 13.6.9323 和 Renderer 2.29.1，组件许可不覆盖厂商 SDK。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/src/main/ets/===
-GycLiveClient.ets[II9L]: F:管理鸿蒙身份、互动频道、播放选路、错误交付、名单初始化与画中画输出 | R:code:ohos/live-native/src/main/ets/TrtcAudience.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,NativeLiveSession,LivePlaybackMode,login,enter,leave | S:完整观看只进一个 AtomicPlayer 频道，绕开 joinLive。AUTO 混流胜出立即退探测房，TRTC 胜出先停播再开音频。仅直连进房失败且仍未选路时补发最近的播放器错误。保留本房频道终态并去重，退出等直连回执。首读非正人数时按需补查一次，面板查询另行串行，初始化结果不发名单。
+GycLiveClient.ets[II9L]: F:管理鸿蒙身份、互动频道、播放选路、错误交付、名单初始化与画中画输出 | R:code:ohos/live-native/src/main/ets/TrtcAudience.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets | A:GycLiveClient,NativeLiveSession,LivePlaybackMode,login,enter,leave | S:完整观看只进一个 AtomicPlayer 频道，绕开 joinLive。AUTO 混流胜出立即退探测房，TRTC 胜出先停播再开音频。直连进房失败或探测中异常退房时转向播放器并补发其最近错误。保留本房频道终态并去重，退出等直连回执。首读非正人数时按需补查一次，面板查询另行串行，初始化结果不发名单。
 GycLiveModule.ets[II9S]: F:提供隐私门控账号操作及唯一IM监听和可选连接诊断transport | R:code:live-kuikly/src/ohosArm64Main/kotlin/io/github/gycrosskit/livesdk/LiveSdkModule.kt | A:GycLiveModule,call,onDestroy | S:连接复用现有listener，active及账号核验后才递增connecting代次；无opt-in不生成UUID。旧订阅与destroy不发诊断，厂商文本不进入字段。
 GycLiveView.ets[II9L]: F:管理鸿蒙观看配置、命令与代次，协调前后台门禁、选路视图和系统画中画 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/LiveComponent.ets | A:GycLiveView,call,restorePictureInPicture,playerViewParameters,onDestroy | S:后台可续播但不能开启新会话。拒绝无效显式模式。sdkInvalidateJoin 只作废对应会话，另行离房。PiP 需媒体就绪，TRTC 使用独立的 liteavsdk 输出。
 LiveComponent.ets[IU8T]: F:在 ArkUI 叠放 TRTC 全屏输出、Atomic 播放节点和独立画中画渲染面 | R:code:ohos/live-native/src/main/ets/GycLiveView.ets,code:ohos/live-native/src/main/ets/TrtcAudience.ets | A:createGycLiveView | S:TRTC 层位于播放器下方，以独立 viewId 绑定 surface 生命期。播放器按代次创建，PiP 按请求标识回传加载和销毁，不能借旧回调拆当前输出。
-TrtcAudience.ets[II9S]: F:以 TRTC 观众身份直连鸿蒙直播房间，订阅房主媒体并切换全屏与画中画输出 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/LiveComponent.ets | A:TrtcAudience,enter,enableAudio,detach,exit,startPictureInPicture | S:入房前只缓存可用源。仅已入房且输出已绑定的房主主路首帧或正帧率可参与选路。被动退出原因 2 和 1 分别报告关播与踢出。退出共用一个 Promise，等待在途进房，成功且仍在房才发起退出，回执后移除回调并恢复默认接收模式。
+TrtcAudience.ets[II9S]: F:以 TRTC 观众身份直连鸿蒙直播房间，订阅房主媒体并切换全屏与画中画输出 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/LiveComponent.ets | A:TrtcAudience,enter,enableAudio,detach,exit,startPictureInPicture | S:入房前只缓存可用源。仅已入房且输出已绑定的房主主路首帧或正帧率可参与选路。被动退出原因 2 和 1 分别报告关播与踢出，其余异常退房与普通媒体错误区分交付。退出共用一个 Promise，等待在途进房，成功且仍在房才发起退出，回执后移除回调并恢复默认接收模式。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/live-native/src/main/===
 module.json5[FV3T]: F:声明原生直播为默认设备及平板HAR | R:code:ohos/live-native/build-profile.json5 | A:- | S:-
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/ohos/tests/===
-live.test.cjs[TI9L]: F:验证鸿蒙互动初始化、账号、选路、播放失败、直连进退房、终态与画中画竞态 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets,code:ohos/live-native/src/main/ets/TrtcAudience.ets | A:fixture,joinedView,playbackFixture | S:替身验证首查不发名单、主动打开独立查询、混流胜出后退出探测、在途进退房等待、终态去重和异常退出后忽略迟到帧。两路失败顺序不影响错误交付，已选路或失效时不补发。不能证明真机性能、音画或原生崩溃消失。
+live.test.cjs[TI9L]: F:验证鸿蒙互动初始化、账号、选路、播放失败、直连进退房、终态与画中画竞态 | R:code:ohos/live-native/src/main/ets/GycLiveClient.ets,code:ohos/live-native/src/main/ets/GycLiveView.ets,code:ohos/live-native/src/main/ets/TrtcAudience.ets | A:fixture,joinedView,playbackFixture | S:替身验证首查不发名单、主动打开独立查询、混流胜出后退出探测、在途进退房等待、终态去重和异常退出后忽略迟到帧。播放器报错与直连进房失败或探测异常退房顺序不影响错误交付，已选路或失效时不补发。不能证明真机性能、音画或原生崩溃消失。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/scripts/===
 archive-prebuilt.sh[OV8T]: F:生产三产品Maven staging、正规化校验后冻结无xattrs归档及SHA | R:code:scripts/maven-publications.py,code:scripts/check-maven.py,code:jitpack-metadata.py | A:- | S:显式VERSION，不上传Tag；本脚本独占build/maven先清旧版本，冻结后安装不得改写字节
@@ -297,7 +297,7 @@ verify.sh[TQ6T]: F:编译UIKit与LiveListStore替身并链接生产Swift PiP执�
 MocksAtomicX.swift[TH6T]: F:模拟LiveListStore画中画实验请求与三参数回调 | R:code:verification/picture-in-picture/main.swift,code:ios/Sources/GycLiveNative/GycLiveClient+PictureInPicture.swift | A:LiveListStore | S:分别记录JSON请求与延迟回调，可独立控制传输错误码及业务响应。
 
 ===/Users/guoyang/.codex/worktrees/aoci-live-sdk/live-sdk/verification/publication/===
-test_inventory.py[TV6T]: F:核对 Maven、Pod、HAR 和 AppScope 版本、包内文档及当前发布清单 | R:code:scripts/maven-publications.py,code:build.gradle.kts,code:GycLiveNative.podspec,code:ohos/live-native/oh-package.json5,code:ohos/AppScope/app.json5 | A:PublicationInventoryTest | S:版本声明必须唯一。2.1.1 等样例均以当前 19 项集合核验，含房间 JVM 和全部 Native 目标，历史产物须使用对应标签脚本。
+test_inventory.py[TV6T]: F:按渠道核对 Maven、Pod、HAR 和 AppScope 精确版本、安装文档及当前发布清单 | R:code:scripts/maven-publications.py,code:build.gradle.kts,code:GycLiveNative.podspec,code:ohos/live-native/oh-package.json5,code:ohos/AppScope/app.json5 | A:PublicationInventoryTest | S:版本声明必须唯一。Maven 和 Pod 保持 2.1.1，HAR 与 AppScope 同为 2.1.2。Maven 样例均以当前 19 项集合核验，历史产物须使用对应标签脚本。
 test_maven_check.py[TV7T]: F:对真实Maven检查器验证完整产物和缺平台/许可/目标变体拒绝 | R:code:scripts/check-maven.py | A:MavenCheckContracts | S:临时文件同步摘要隔离错误类型，不编译真实SDK或运行远程消费
 test_metadata.py[TV7T]: F:用真实ZIP/module验证classifier裁剪、原子拒绝和摘要刷新 | R:code:jitpack-metadata.py | A:PublicationContracts | S:零字节真实资源也不得丢弃，坏资源目标须写前拒绝，保留未知自定义sources变体
 

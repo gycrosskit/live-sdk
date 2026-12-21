@@ -1682,11 +1682,13 @@ test('forced TRTC invalidation during entry never starts media and a new room wa
 });
 
 test('AUTO ignores late owner frames and FPS after the probe exits with a server error', async () => {
-  const { view, session, listener, named, playerState } = await playbackFixture('AUTO');
+  const { view, session, listener, named, playerState, events } = await playbackFixture('AUTO');
   session.trtc.setSurface(true);
   listener.onUserVideoAvailable('host', true);
   assert.equal(named('startRemoteView').length, 1);
   listener.onExitRoom(3);
+  assert.equal(view.trtcSession, null);
+  assert.equal(events.some(e => e.type === 'playbackError'), false);
   listener.onFirstVideoFrame('host', 0, 640, 360);
   listener.onStatistics({ remoteStatisticsArray: [{ userId: 'host', streamType: 0, frameRate: 25 }] });
   assert.equal(named('stop').length, 0);
@@ -1696,6 +1698,23 @@ test('AUTO ignores late owner frames and FPS after the probe exits with a server
   view.onDestroy(); await tick();
   assert.equal(named('exitRoom').length, 0);
   assert.equal(named('detach').length, 1);
+});
+
+test('AUTO reports a player failure before or after a passive TRTC probe exit', async () => {
+  for (const playerFirst of [true, false]) {
+    const { view, listener, playerEvent, events, named } = await playbackFixture('AUTO');
+    const fail = () => playerEvent('A', { type: 'onPlayerError', code: -2301, message: 'play failed' });
+    const failures = () => events.filter(e => e.type === 'playbackError');
+    if (playerFirst) fail();
+    listener.onError(-1);
+    assert.equal(failures().length, 0);
+    listener.onExitRoom(3);
+    if (!playerFirst) fail();
+    assert.deepEqual(failures().map(e => [e.generation, e.code, e.message]), [[1, -2301, 'play failed']]);
+    view.onDestroy(); await tick();
+    assert.equal(named('exitRoom').length, 0);
+    assert.equal(failures().length, 1);
+  }
 });
 
 test('TRTC passive exit maps terminal reasons once across media, channel and list callbacks', async () => {

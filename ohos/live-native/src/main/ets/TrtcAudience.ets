@@ -26,10 +26,10 @@ export class TrtcAudience {
   private audioRequested: boolean = false;
   private readonly active: () => boolean;
   private readonly outputBound: () => void;
-  private readonly error: (code: number) => void;
+  private readonly error: (code: number, exited: boolean) => void;
 
   constructor(active: () => boolean, videoReady: () => void, outputBound: () => void,
-    error: (code: number) => void, terminal: (type: string) => void) {
+    error: (code: number, exited: boolean) => void, terminal: (type: string) => void) {
     this.active = active;
     this.outputBound = outputBound;
     this.error = error;
@@ -52,7 +52,7 @@ export class TrtcAudience {
       else if (wasEntered && this.active()) {
         if (reason === 2) terminal('ended');
         else if (reason === 1) terminal('kickedOut');
-        else this.error(reason || -1);
+        else this.error(reason || -1, true);
       }
     };
     // 房主源早于入房回执时只缓存可用性，不提前订阅。
@@ -75,7 +75,7 @@ export class TrtcAudience {
       if (this.entered && this.active() && this.outputId && stats.remoteStatisticsArray?.some(item =>
         item.userId === this.owner && item.streamType === BIG && item.frameRate > 0)) videoReady();
     };
-    this.callbacks.onError = code => { if (this.entered && this.active()) this.error(code); };
+    this.callbacks.onError = code => { if (this.entered && this.active()) this.error(code, false); };
   }
 
   enter(liveId: string, owner: string, sdkAppId: number, userId: string, userSig: string,
@@ -119,7 +119,7 @@ export class TrtcAudience {
         this.audioRequested = audio;
       }
       this.syncVideo();
-    } catch (_) { this.error(-1); }
+    } catch (_) { this.error(-1, false); }
   }
 
   private syncVideo(): void {
