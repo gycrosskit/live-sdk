@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-11-19T08:49:25Z",
-  "updated_at": "2026-12-18T07:15:43Z",
+  "updated_at": "2026-12-21T03:16:23Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -23,9 +23,9 @@
     },
     "CHANGELOG.md": {
       "role": "index",
-      "sha256": "053af0236539495ba83101ca356b79c8babf7beec6ae886d6dbd0b6f2993a376",
-      "size": 9127,
-      "normalized_sha256": "053af0236539495ba83101ca356b79c8babf7beec6ae886d6dbd0b6f2993a376"
+      "sha256": "3662e612511b8138d56710ba12508d8b5f285278a3ca7b187db4bf102ac45b26",
+      "size": 9737,
+      "normalized_sha256": "3662e612511b8138d56710ba12508d8b5f285278a3ca7b187db4bf102ac45b26"
     },
     "GycLiveNative.podspec": {
       "role": "index",
@@ -41,15 +41,15 @@
     },
     "README.md": {
       "role": "index",
-      "sha256": "6679ec3515dd1d34a973a4cf38092448b69e32aef8fbafcd6d599880f45a5a6c",
-      "size": 23727,
-      "normalized_sha256": "6679ec3515dd1d34a973a4cf38092448b69e32aef8fbafcd6d599880f45a5a6c"
+      "sha256": "2066278720ba8af325cd382b1725d9518b142fed2ed6cf08dfb3d8a33f043313",
+      "size": 24276,
+      "normalized_sha256": "2066278720ba8af325cd382b1725d9518b142fed2ed6cf08dfb3d8a33f043313"
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "d33848ecc05c597ebdce85f8089e328ebba24b19b7daa1632f9262035858e800",
-      "size": 77509,
-      "normalized_sha256": "d33848ecc05c597ebdce85f8089e328ebba24b19b7daa1632f9262035858e800"
+      "sha256": "54b26bd998fd75ae969c5e670d495b303f05e0883eaa1b237691e510a585c402",
+      "size": 78198,
+      "normalized_sha256": "54b26bd998fd75ae969c5e670d495b303f05e0883eaa1b237691e510a585c402"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -101,9 +101,9 @@
     },
     "docs/功能与平台差异.md": {
       "role": "index",
-      "sha256": "6970f53e7f3b42fb88bc8cf2caebf81b040ea3d4326586bc3251089d45cc3a6e",
-      "size": 40372,
-      "normalized_sha256": "6970f53e7f3b42fb88bc8cf2caebf81b040ea3d4326586bc3251089d45cc3a6e"
+      "sha256": "771419d9728f56a74a84bb7e9acf72f59cc24fb60b732e08ae59c1e3d209343c",
+      "size": 41934,
+      "normalized_sha256": "771419d9728f56a74a84bb7e9acf72f59cc24fb60b732e08ae59c1e3d209343c"
     },
     "docs/完整源码审查.md": {
       "role": "index",
@@ -119,9 +119,9 @@
     },
     "docs/接入指南.md": {
       "role": "index",
-      "sha256": "db4e3664ebd651e352564fcb35273ae5cffd08a981717987df164294dddca13e",
-      "size": 27921,
-      "normalized_sha256": "db4e3664ebd651e352564fcb35273ae5cffd08a981717987df164294dddca13e"
+      "sha256": "d21dd7071b42411d301aa662632527501cbc040e4ca09dd94a9e02735b5dc262",
+      "size": 28654,
+      "normalized_sha256": "d21dd7071b42411d301aa662632527501cbc040e4ca09dd94a9e02735b5dc262"
     },
     "docs/直播房间配置与弹层.md": {
       "role": "index",
@@ -196,9 +196,9 @@
     },
     "ios/Sources/GycLiveNative/AtomicXAudienceInteractionSession.swift": {
       "role": "index",
-      "sha256": "3547e0f8c4058ab6a4eb46a8fa28eca02899d2a235b0e032e278bde02c05c4cc",
-      "size": 13546,
-      "normalized_sha256": "3547e0f8c4058ab6a4eb46a8fa28eca02899d2a235b0e032e278bde02c05c4cc"
+      "sha256": "cbed0e8af3edaadeca291a717a9df1032b9981ea95f45502f991cd499c61c482",
+      "size": 13670,
+      "normalized_sha256": "cbed0e8af3edaadeca291a717a9df1032b9981ea95f45502f991cd499c61c482"
     },
     "ios/Sources/GycLiveNative/AtomicXPreviewSession.swift": {
       "role": "index",
@@ -226,9 +226,9 @@
     },
     "ios/Sources/GycLiveNative/GycLiveClient.swift": {
       "role": "index",
-      "sha256": "feabb2cdbd934ae1026f3a1a87a1532a70c9d8d4511311ae87c417eccc9669a0",
-      "size": 23769,
-      "normalized_sha256": "feabb2cdbd934ae1026f3a1a87a1532a70c9d8d4511311ae87c417eccc9669a0"
+      "sha256": "47697c34dac55daadaa748bdb9e57601cf373eb0a7ec5c70dc916388e6524ced",
+      "size": 24297,
+      "normalized_sha256": "47697c34dac55daadaa748bdb9e57601cf373eb0a7ec5c70dc916388e6524ced"
     },
     "ios/Sources/GycLiveNative/GycLiveContracts.swift": {
       "role": "index",
@@ -262,9 +262,9 @@
     },
     "ios/Sources/GycLiveNative/LiveSharedPlayback.swift": {
       "role": "index",
-      "sha256": "5aa5845df0d71cf314c07ea6ef01f1cd97a9fdb4b0fc7be4cd3494ee6ca5f14a",
-      "size": 8051,
-      "normalized_sha256": "5aa5845df0d71cf314c07ea6ef01f1cd97a9fdb4b0fc7be4cd3494ee6ca5f14a"
+      "sha256": "af74e6559eeca4d40423dd88b0557ebd8fca1cf043eb3d762ba615fc6e55bc60",
+      "size": 8082,
+      "normalized_sha256": "af74e6559eeca4d40423dd88b0557ebd8fca1cf043eb3d762ba615fc6e55bc60"
     },
     "ios/Sources/GycLiveRenderer/GycLiveRendererView.swift": {
       "role": "index",
@@ -322,9 +322,9 @@
     },
     "live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicAudienceView.kt": {
       "role": "index",
-      "sha256": "dfc620a897c6359e56287a1e052be0927cf9c30d27903dc3772e3a889acbe30d",
-      "size": 26403,
-      "normalized_sha256": "dfc620a897c6359e56287a1e052be0927cf9c30d27903dc3772e3a889acbe30d"
+      "sha256": "8881593d036ec54dd4d0e587fdd53be649aa53915ec45b1b0d4023c14aa7770b",
+      "size": 26934,
+      "normalized_sha256": "8881593d036ec54dd4d0e587fdd53be649aa53915ec45b1b0d4023c14aa7770b"
     },
     "live-core/src/androidMain/kotlin/io/github/gycrosskit/livesdk/AtomicLikeController.kt": {
       "role": "index",
@@ -790,9 +790,9 @@
     },
     "ohos/live-native/README.md": {
       "role": "index",
-      "sha256": "cd1005ae422ffa2186b36666c6009f872db95945e25ede5f2c08ddb6b06cc1e3",
-      "size": 12320,
-      "normalized_sha256": "cd1005ae422ffa2186b36666c6009f872db95945e25ede5f2c08ddb6b06cc1e3"
+      "sha256": "5187896806ddbac24f473b37d6134a35744b76b0be5f6b1d8b3f014cfa848728",
+      "size": 13439,
+      "normalized_sha256": "5187896806ddbac24f473b37d6134a35744b76b0be5f6b1d8b3f014cfa848728"
     },
     "ohos/live-native/build-profile.json5": {
       "role": "index",
@@ -814,9 +814,9 @@
     },
     "ohos/live-native/src/main/ets/GycLiveClient.ets": {
       "role": "index",
-      "sha256": "14d45ac6eade182b37e044d358148f7caca931de9a34f898b3e72d421c17747a",
-      "size": 41772,
-      "normalized_sha256": "14d45ac6eade182b37e044d358148f7caca931de9a34f898b3e72d421c17747a"
+      "sha256": "430be53486ff18a374c117bc1166d365e2d1bc7fa69de8ba7d0f780899cf0ab2",
+      "size": 42993,
+      "normalized_sha256": "430be53486ff18a374c117bc1166d365e2d1bc7fa69de8ba7d0f780899cf0ab2"
     },
     "ohos/live-native/src/main/ets/GycLiveModule.ets": {
       "role": "index",
@@ -838,9 +838,9 @@
     },
     "ohos/live-native/src/main/ets/TrtcAudience.ets": {
       "role": "index",
-      "sha256": "24589d60900b6b81cbc3fe1c840a40201081d2360490b52e305d0a8992c4abf1",
-      "size": 4833,
-      "normalized_sha256": "24589d60900b6b81cbc3fe1c840a40201081d2360490b52e305d0a8992c4abf1"
+      "sha256": "f7260070dca0a8881820cd49538ae6413eae882232a4d7161dfb45cf33aa2d54",
+      "size": 7227,
+      "normalized_sha256": "f7260070dca0a8881820cd49538ae6413eae882232a4d7161dfb45cf33aa2d54"
     },
     "ohos/live-native/src/main/module.json5": {
       "role": "index",
@@ -856,9 +856,9 @@
     },
     "ohos/tests/live.test.cjs": {
       "role": "index",
-      "sha256": "fc816395ac482361456253884aa7be009a22492ff7ac33ea21b5cd8d1391015d",
-      "size": 111591,
-      "normalized_sha256": "fc816395ac482361456253884aa7be009a22492ff7ac33ea21b5cd8d1391015d"
+      "sha256": "9a4ba5db09209470c0a8189e21a6f529d8cafd9aaa6d1f76d149c5fd16cd9279",
+      "size": 125939,
+      "normalized_sha256": "9a4ba5db09209470c0a8189e21a6f529d8cafd9aaa6d1f76d149c5fd16cd9279"
     },
     "scripts/archive-prebuilt.sh": {
       "role": "index",
@@ -970,9 +970,9 @@
     },
     "verification/audience-ios/main.swift": {
       "role": "index",
-      "sha256": "315d47c6cd19c56dd91140c129d43d092e67afbb5a8f91e6a68780936385ce87",
-      "size": 27429,
-      "normalized_sha256": "315d47c6cd19c56dd91140c129d43d092e67afbb5a8f91e6a68780936385ce87"
+      "sha256": "0628d6bf183083c5859587646588c90cd2e2f6bbea4252eec962dbb72b1be44c",
+      "size": 29654,
+      "normalized_sha256": "0628d6bf183083c5859587646588c90cd2e2f6bbea4252eec962dbb72b1be44c"
     },
     "verification/audience-ios/verify.sh": {
       "role": "index",

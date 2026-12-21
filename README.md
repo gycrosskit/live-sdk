@@ -6,6 +6,8 @@ Maven 正式版本 [1.1.3](https://github.com/gycrosskit/live-sdk/releases/tag/1
 
 Kuikly 由宿主统一选择版本；组件构建基线、允许范围及消费验证边界见[功能与平台差异](docs/功能与平台差异.md#kuikly-版本与宿主选择)。
 
+**未发布源码**在三端首次读取在线人数为零且尚未请求名单时补查一次。鸿蒙改用互动频道与独立 TRTC 观众连接，要求 TRTC 公开房的字符串房号与 `liveId` 一致。需要额外进房凭证的私有房暂不支持该直连方式。适用范围和验收进度见[当前候选原生播放器与三端边界](docs/功能与平台差异.md#当前候选原生播放器与三端边界)。
+
 **2.1.0 新增三种观看方式。** Maven、iOS Git Pod 和 OHPM 配套升级，发布状态以[版本记录](https://github.com/gycrosskit/live-sdk/releases)及各渠道可用版本为准。 Android、iOS 和鸿蒙完整观看默认 `AUTO`，进房后立即启动 AtomicPlayer，同时探测房主 TRTC 主视频。宿主已知房型时可固定为 `ATOMIC_PLAYER` 或 `TRTC`。静音预览保持原样。见[选择播放方式](docs/接入指南.md#选择播放方式)。
 
 `2.0.0`（iOS 标签 `native-2.0.0`）是原有接入基线，不含三模式切换。沿用可选业务诊断：观察实际渲染绑定、弹幕数字失败码及组件自有 IM listener 的连接回执；三端观看首帧缺少当前路径的可信来源，明确返回 `UNAVAILABLE`。Android 和 iOS 看播及静音预览改用 `AtomicPlayer + AtomicLiveView`，保留 1.1.9 的增量事件与按需名单查询。接入、来源和未验收范围见[诊断合同](docs/功能与平台差异.md#一期业务诊断源码候选)。
@@ -183,7 +185,7 @@ val incoming = LiveEmojiProtocol.decode("[TUIEmoji_Heart][TUIEmoji_Unknown]") //
 ## 生命周期与能力边界
 
 - 业务动作应等待 `joinSucceeded`，不能把请求提交或画面创建当成进房成功。
-- 完整观看与列表预览互斥。共享进房的模式等待 `leaveLive` 结算，固定播放器模式调用 `leaveChannel()` 并完成本地清理。旧回调不能更新新房间。
+- 完整观看与列表预览互斥。Android 和 iOS 共享模式主动退出等待 `leaveLive`，已进房后收到本房关播由 AtomicX 清房。鸿蒙退出已加入的 TRTC 房间时等 `onExitRoom`。各端播放器频道通过 `leaveChannel()` 完成本地退出。旧回调不能更新新房间。
 - 注销或撤销播放资格前先关闭账号门禁、停止预览，再执行应用的账号清理。原生宿主和 Kuikly 不应另建第二套 SDK 账号状态。
 - 组件提供视频与互动命令，不提供完整直播间 UI、礼物、上麦、开播、服务端协议；Kuikly PiP 命令复用 core，actual 状态由真实系统或宿主回报。
 

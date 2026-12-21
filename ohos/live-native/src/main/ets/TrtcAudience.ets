@@ -1,16 +1,21 @@
 import { common } from '@kit.AbilityKit';
-import { getTRTCShareInstance, TRTCCloud, TRTCCloudCallback, TRTCRenderParams,
+import { getTRTCShareInstance, TRTCCloud, TRTCCloudCallback, TRTCAppScene, TRTCParams, TRTCRoleType, TRTCRenderParams,
   TRTCVideoFillMode, TRTCVideoStreamType } from '@tencentcloud/liteavsdk_professional';
 
 const BIG = TRTCVideoStreamType.TRTCVideoStreamTypeBig;
 
-/** 只订阅 joinLive 所在的共享实例，不另行进退房。 */
+/** 直连直播间的观众媒体，互动频道由 AtomicPlayer 持有。 */
 export class TrtcAudience {
   private static sequence: number = 0;
   readonly viewId: string = 'gyc-live-' + (++TrtcAudience.sequence);
   private cloud?: TRTCCloud;
   private callbacks: TRTCCloudCallback = {};
   private manual: boolean = false;
+  private entered: boolean = false;
+  private entering: Promise<number> | null = null;
+  private finishEnter: ((result: number) => void) | null = null;
+  private exiting: Promise<void> | null = null;
+  private finishExit: (() => void) | null = null;
   private owner: string = '';
   private videos: Set<string> = new Set();
   private audios: Set<string> = new Set();
@@ -23,11 +28,34 @@ export class TrtcAudience {
   private readonly outputBound: () => void;
   private readonly error: (code: number) => void;
 
-  constructor(active: () => boolean, videoReady: () => void, outputBound: () => void, error: (code: number) => void) {
+  constructor(active: () => boolean, videoReady: () => void, outputBound: () => void,
+    error: (code: number) => void, terminal: (type: string) => void) {
     this.active = active;
     this.outputBound = outputBound;
     this.error = error;
-    // 视频、音频源可早于 joinLive 返回，匹配房主前只缓存可用性。
+    this.callbacks.onEnterRoom = result => {
+      const finish = this.finishEnter;
+      if (!finish) return;
+      this.finishEnter = null;
+      this.entered = result > 0;
+      finish(result);
+      if (this.entered) this.sync();
+    };
+    this.callbacks.onExitRoom = reason => {
+      const finish = this.finishExit;
+      const wasEntered = this.entered;
+      this.entered = false;
+      this.finishExit = null;
+      this.finishEnter?.(-1);
+      this.finishEnter = null;
+      if (finish) finish();
+      else if (wasEntered && this.active()) {
+        if (reason === 2) terminal('ended');
+        else if (reason === 1) terminal('kickedOut');
+        else this.error(reason || -1);
+      }
+    };
+    // 房主源早于入房回执时只缓存可用性，不提前订阅。
     this.callbacks.onUserVideoAvailable = (id, available) => {
       if (!this.active() || !id || (this.owner && this.owner !== id)) return;
       if (available) this.videos.add(id);
@@ -41,25 +69,35 @@ export class TrtcAudience {
       this.sync();
     };
     this.callbacks.onFirstVideoFrame = (id, stream, width, height) => {
-      if (this.active() && this.outputId && id === this.owner && stream === BIG && width > 0 && height > 0) videoReady();
+      if (this.entered && this.active() && this.outputId && id === this.owner && stream === BIG && width > 0 && height > 0) videoReady();
     };
     this.callbacks.onStatistics = stats => {
-      if (this.active() && this.outputId && stats.remoteStatisticsArray?.some(item =>
+      if (this.entered && this.active() && this.outputId && stats.remoteStatisticsArray?.some(item =>
         item.userId === this.owner && item.streamType === BIG && item.frameRate > 0)) videoReady();
     };
-    this.callbacks.onError = code => { if (this.active()) this.error(code); };
+    this.callbacks.onError = code => { if (this.entered && this.active()) this.error(code); };
   }
 
-  listen(context?: common.Context): void {
+  enter(liveId: string, owner: string, sdkAppId: number, userId: string, userSig: string,
+    context?: common.Context): Promise<number> {
+    this.owner = owner;
     this.cloud = getTRTCShareInstance(context);
     this.cloud.addCallback(this.callbacks);
     this.cloud.setDefaultStreamRecvMode(false, false);
     this.manual = true;
-  }
-
-  subscribe(owner: string): void {
-    this.owner = owner;
-    this.sync();
+    const params = new TRTCParams();
+    params.sdkAppId = sdkAppId;
+    params.userId = userId;
+    params.userSig = userSig;
+    params.roomId = 0;
+    params.strRoomId = liveId;
+    params.role = TRTCRoleType.TRTCRoleAudience;
+    // enterRoom 可同步触发回调，先建立本次进房的结算入口。
+    const entering = new Promise<number>(resolve => { this.finishEnter = resolve; });
+    this.entering = entering;
+    try { this.cloud.enterRoom(params, TRTCAppScene.TRTCAppSceneLIVE); }
+    catch (_) { this.finishEnter?.(-1); this.finishEnter = null; }
+    return entering;
   }
 
   enableAudio(): void {
@@ -73,7 +111,7 @@ export class TrtcAudience {
   }
 
   private sync(): void {
-    if (!this.active() || !this.cloud || !this.owner) return;
+    if (!this.entered || !this.active() || !this.cloud || !this.owner) return;
     try {
       const audio = this.audioEnabled && this.audios.has(this.owner);
       if (audio !== this.audioRequested) {
@@ -85,7 +123,7 @@ export class TrtcAudience {
   }
 
   private syncVideo(): void {
-    if (!this.cloud || !this.active()) return;
+    if (!this.entered || !this.cloud || !this.active()) return;
     const target = this.videos.has(this.owner) ? (this.pipId || (this.surfaceReady ? this.viewId : '')) : '';
     if (target === this.outputId) return;
     if (!target) {
@@ -105,7 +143,7 @@ export class TrtcAudience {
   }
 
   canUsePictureInPicture(): boolean {
-    return this.active() && this.outputId === this.viewId;
+    return this.entered && this.active() && this.outputId === this.viewId;
   }
 
   startPictureInPicture(id: string): void {
@@ -127,14 +165,34 @@ export class TrtcAudience {
   }
 
   detach(): void {
-    try { this.cloud?.removeCallback(this.callbacks); } finally {
-      try { this.stopVideo(); } finally {
-        if (this.audioRequested) this.cloud?.muteRemoteAudio(this.owner, true);
-      }
+    try { this.stopVideo(); } finally {
+      if (this.audioRequested) this.cloud?.muteRemoteAudio(this.owner, true);
     }
   }
 
-  restoreReceiveMode(): void {
-    if (this.manual) this.cloud?.setDefaultStreamRecvMode(true, true);
+  exit(): Promise<void> {
+    // 探测结束和最终离房可能交错，二者须等同一个退出回执。
+    if (!this.exiting) this.exiting = this.exitOnce();
+    return this.exiting;
+  }
+
+  private async exitOnce(): Promise<void> {
+    const cloud = this.cloud;
+    if (!cloud) return;
+    try {
+      // 共享实例未完成退房前不能放行下一场。失败或已被动退出不会再收到退出回执。
+      if (this.finishEnter) await this.entering;
+      if (this.entered) {
+        await new Promise<void>(resolve => {
+          this.finishExit = resolve;
+          cloud.exitRoom();
+        });
+      }
+    } finally {
+      this.finishExit = null;
+      try { cloud.removeCallback(this.callbacks); } finally {
+        if (this.manual) cloud.setDefaultStreamRecvMode(true, true);
+      }
+    }
   }
 }

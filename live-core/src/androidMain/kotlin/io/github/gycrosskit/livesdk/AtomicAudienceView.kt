@@ -89,7 +89,10 @@ class AtomicAudienceView(
     private var sharedPlayback: AndroidSharedPlayback? = null
     private val roomEvents = object : LiveListListener() {
         override fun onLiveEnded(liveID: String, reason: LiveEndedReason, message: String) = post {
-            if (!interactionStoresReleased && liveID == liveId) session.liveEnded(message)
+            if (interactionStoresReleased || liveID != liveId) return@post
+            // LiveListStore 会在关播通知后重置已加入的房间。在途 join 的回执仍须结算。
+            if (session.isJoined) joinRequested = false
+            session.liveEnded(message)
         }
 
         override fun onKickedOutOfLive(liveID: String, reason: LiveKickedOutReason, message: String) = post {
@@ -391,7 +394,13 @@ class AtomicAudienceView(
             )
             null
         }
-        if (onDemandAudienceList.value) requestAudienceListIfNeeded() else refreshAudience()
+        val store = audienceStore ?: return
+        when {
+            !onDemandAudienceList.value -> refreshAudience()
+            audienceListRequest != null -> requestAudienceListIfNeeded()
+            // 首读无人数时只初始化一次 Store，空请求号不交付名单，弹窗查询仍排在其后。
+            store.liveAudienceState.audienceCount.value <= 0 -> fetchAudienceList(store, null)
+        }
     }
 
     private fun updateLiveInfo(liveInfo: LiveInfo) {
@@ -511,7 +520,7 @@ class AtomicAudienceView(
         }
     }
 
-    /** 共享房间必须等 leaveLive 回执。只有独立播放器频道没有离房回调。 */
+    /** 主动退出共享房间必须等 leaveLive 回执。只有独立播放器频道没有离房回调。 */
     private fun leaveLive(onFinished: (Boolean, Int, String) -> Unit) {
         if (joinRequested) {
             joinRequested = false
