@@ -1,8 +1,6 @@
 # 鸿蒙直播观看接入
 
-本包发布候选为 `2.1.0`，通过 GYCrossKit OHPM 私仓分发；本版本发布和精确安装回执待取得。版本配套与支持范围见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
-
-`@gycrosskit/live-native@2.1.0` 配套 Maven `live-core` / `live-kuikly:2.1.0`。三模式从 2.1.0 开始提供，需配套更新 Kotlin 与 HAR。
+`@gycrosskit/live-native@2.1.1` 配套 Maven `live-core` / `live-kuikly:2.1.1`，升级时需同步更新 Kotlin 与 HAR。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -11,7 +9,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@2.1.0
+ohpm install @gycrosskit/live-native@2.1.1
 ```
 
 
@@ -40,13 +38,19 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 | 模式 | 进房与播放 | 退出 |
 | --- | --- | --- |
-| `AUTO` | 共享 TRTC 先监听，`joinLive` 一次，核对房主后立即 `AtomicPlayer.startPlay` 并探测主播主视频 | 停止播放和订阅，等待 `leaveLive` |
-| `TRTC` | 仅 `joinLive`，订阅房主主视频与音频，不创建 AtomicPlayer | 取消订阅，等待 `leaveLive` |
+| `AUTO` | 通过 `joinChannel` 接收互动，启动播放器，同时探测 TRTC 房主主视频 | 退出频道，已加入 TRTC 时等待 `onExitRoom` |
+| `TRTC` | 通过 `joinChannel` 接收互动，仅订阅房主 TRTC 音视频，不启动混流播放 | 退出频道，已加入 TRTC 时等待 `onExitRoom` |
 | `ATOMIC_PLAYER` | 仅 `joinChannel`、`fetchLiveInfo`、`startPlay`，保留原混流流程 | 停播后 `leaveChannel` |
 
-`AUTO` 不依赖 H5 或后台提供房型，也不额外调用 `joinChannel`。共享实例在进房前关闭自动接收，退出时恢复。探测期间仅播放器发声。若当前房号的 `AtomicPlayer.stateChanged` 先报告 `PLAYING` 或正视频帧率，停止 TRTC 视频探测。若绑定后房主主流先报告正尺寸首帧或正帧率，先停播并移除播放器视图，再按房主音频可用性订阅。每次进房只选择一次，无固定等待时间。两路都无证据时保持探测。强制模式不会切换，房间没有所选流时可能无画面或声音。
+三种模式都通过 `AtomicPlayer.joinChannel` 进入互动频道，使用 `fetchLiveInfo` 获取房主。按 `AtomicPlayer.event` 携带的房间 ID 过滤关播和踢出，`AUTO` 和 `TRTC` 同时监听本房 `LiveListStore` 终态，去重后停止互动更新。宿主无需另调 `joinLive` 或 `leaveLive`。
 
-预览始终使用音量 0 的 AtomicPlayer，只调用 `startPlay`，不进完整频道。完整观看在 `startPlay` 绑定房号后将播放器音量设为 100，避免沿用同房预览的静音状态。播放器与 `AtomicLiveViewImpl` 共用同一 `AtomicLiveView`。TRTC 主路使用独立的 `liteavsdk` XComponent，仅匹配本次进房返回的房主。两种进房流程都在公共层确认 joined 后启用互动。
+**直连条件**
+
+`AUTO` 和 `TRTC` 复用当前登录在内存中的 UserSig，以观众身份调用 `enterRoom`。组件设置 `roomId = 0`，要求同一 SDKAppId 下的 TRTC 公开房使用 `strRoomId = liveId`，房主身份与直播资料一致且允许订阅。当前未传 `privateMapKey`，不支持需要额外进房凭证的私有房。不要把 UserSig 写入日志、配置或页面参数。直连失败时 `AUTO` 继续尝试播放器，强制 `TRTC` 返回进房失败。
+
+`AUTO` 探测期间仅播放器发声。若当前房号的 `AtomicPlayer.stateChanged` 先报告 `PLAYING` 或正视频帧率，停止 TRTC 视频探测，不启用 TRTC 音频，并释放探测连接。若进房仍在进行，先等进房结果，成功后调用 `exitRoom` 并等 `onExitRoom`。若房主主流先报告正尺寸首帧或正帧率，先停播放器再订阅房主音频，保留频道事件。每次进房只选择一次，无固定等待时间。两路均无视频时不推断房型。
+
+预览始终使用音量 0 的 AtomicPlayer，只调用 `startPlay`，不进完整频道。完整观看在 `startPlay` 绑定房号后将播放器音量设为 100，避免沿用同房预览的静音状态。播放器与 `AtomicLiveViewImpl` 共用同一 `AtomicLiveView`。TRTC 主路使用独立的 `liteavsdk` XComponent，仅匹配本次查询到的房主。公共层确认 joined 后启用互动。
 
 消息使用 SDK 数据源监听；预览播放状态、人数及禁言标量每 250ms 读取变化，停止时撤销。公共排队、generation/账号隔离、关注、点赞尾批和借用 IM 所有权规则不变。
 
@@ -54,7 +58,7 @@ Kotlin 继续使用既有 `io.github.gycrosskit.livesdk.kuikly.LiveVideo(liveId,
 
 ## 原生桥的按需观众名单
 
-Kotlin 在 `sdkJoin` 传 `audienceDelta=true` 时启用独立 `audienceCount` 事件。名单面板每次打开通过 `sdkSetAudienceSubscribed` 发送新的 `audienceRequestId`，仅查询一次。成功后发送带同一请求号的 `audience` 结果，关闭或切房后的结果丢弃。查询串行以隔离共享数据源的旧写入；`sdkObserve` 继续独立安装弹幕、成员、禁言和点赞监听。
+Kotlin 在 `sdkJoin` 传 `audienceDelta=true` 时启用独立 `audienceCount` 事件。首次安装监听后若人数不大于零且面板尚未订阅，串行调用一次 `fetchAudienceList`，完成后重新读取人数，不转换或发送名单。名单面板每次打开通过 `sdkSetAudienceSubscribed` 发送新的 `audienceRequestId`，仅查询一次。成功后发送带同一请求号的 `audience` 结果，关闭或切房后的结果丢弃。查询串行以隔离共享数据源的旧写入；`sdkObserve` 继续独立安装弹幕、成员、禁言和点赞监听。
 
 未协商 `audienceDelta` 的消费者保持原 `audience` 全量事件与刷新行为。该开关仅属于 Kotlin/ArkTS 内部桥，不改变宿主业务协议；新 Kotlin 不能假定旧 HAR 支持本协议。
 
@@ -80,12 +84,13 @@ PiP 专用 XComponent 和系统浮窗使用同一目标比例。展开后等待�
 ## 最小真机验收
 
 1. 测试环境登录观众账号，使用相同 SDKAppId / liveId，分别观看普通房和大直播间，覆盖默认与强制模式，核对实际画面、单路声音及 PiP 进入和恢复。
-2. 三端互发文本及现有表情协议，核对原始内容、观众人数、禁言和点赞；SDK 成功与业务后台记账分别验收。
+2. 首次进入先不点名单，核对在线人数、成员进退提示和新文字弹幕。三端互发文本及现有表情协议，核对原始内容、观众人数、禁言和点赞；SDK 成功与业务后台记账分别验收。
 3. A→B→A 快速切房和同房切换模式，覆盖 join 在途时退出及弱网。确认旧消息、旧画面不能进入新房间。
 4. 列表静音预览→完整观看→退出回列表，再切后台/前台、账号 A→注销→B；核对旧播放器释放及无后台声音。
+5. 主播关播时保持结束弹窗，确认进程存活，退出后再进房。对照同设备同网络下首帧耗时、帧率、CPU、内存与流量，分别检查探测期间及选路后的开销。
 
 本地真机参数保留在受控的忽略目录，不提交 UserSig、账号参数、签名或原始 SDK 日志。替身测试、SDK 声明类型检查、Kotlin 编译、HAR 编译、远程公开消费和真机验收分别记录，当前分项结果见[功能与平台差异](../../docs/功能与平台差异.md)，命令见[开发与验证](../../docs/开发与验证.md)。
 
 远程 HAR 编译由源码 CI 的 `ohos-har` job 执行；使用华为 Linux x64 CLT 直链 `OHOS_CLT_URL` 和对应 SHA-256 `OHOS_CLT_SHA256`，SDK 必须匹配 API 22。本轮已核对官方 `6.0.2.670` 工具链，实际编译结果见开发与验证记录；产物归档不会发布到 ohpm 或创建 Release。
 
-当前未发布候选提供 Kotlin `LiveSdkModule` 与 HAR `GycLiveModule`，注册名为 `GycLiveSdk`；宿主注入当前 UIAbilityContext，账号复用既有 GycLiveClient。原始 IM 回调复用 LiveImObserver，业务消息解析、页面导航和窗口策略留宿主。Renderer 配套为 2.29.1，不能混用旧 HAR。
+当前版本提供 Kotlin `LiveSdkModule` 与 HAR `GycLiveModule`，注册名为 `GycLiveSdk`；宿主注入当前 UIAbilityContext，账号复用既有 GycLiveClient。原始 IM 回调复用 LiveImObserver，业务消息解析、页面导航和窗口策略留宿主。Renderer 配套为 2.29.1，不能混用旧 HAR。

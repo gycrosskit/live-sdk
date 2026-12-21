@@ -57,6 +57,7 @@ export class GycLiveClient {
   private static pendingAudienceFetch: (() => Promise<void>) | null = null;
   private static owner: NativeLiveSession | null = null;
   private static preparedUser: string = '';
+  private static preparedSig: string = '';
   private static preparedApp: number = 0;
   private static ownsLogin: boolean = false;
   private static listeners: Set<() => void> = new Set();
@@ -137,6 +138,11 @@ export class GycLiveClient {
     } finally { GycLiveClient.audienceFetchRunning = false; }
   }
   static currentUserId(): string { return V2TIMManager.getInstance().getLoginUser(); }
+  private static clearPreparedIdentity(): void {
+    GycLiveClient.preparedUser = '';
+    GycLiveClient.preparedSig = '';
+    GycLiveClient.preparedApp = 0;
+  }
   static isReady(): boolean {
     return GycLiveClient.preparedUser.length > 0 &&
       GycLiveClient.currentUserId() === GycLiveClient.preparedUser &&
@@ -163,11 +169,12 @@ export class GycLiveClient {
       if (actual && (actual !== userId || app !== sdkAppId) && !ownsActual) throw new Error('Foreign IM identity or unknown SDKAppId; logout its owner first');
       // 与公共账号策略的 REUSE 一致：重复 prepare 不撤销正在观看的房间和 PiP。
       if (GycLiveClient.isReady() && GycLiveClient.preparedUser === userId && GycLiveClient.preparedApp === sdkAppId) {
+        GycLiveClient.preparedSig = userSig;
         const profile = new UserProfile(userId, nickname || userId, avatarUrl);
         try { LoginStore.shared().setSelfInfo(profile).catch(() => {}); } catch (_) {}
         return;
       }
-      GycLiveClient.preparedUser = '';
+      GycLiveClient.clearPreparedIdentity();
       GycLiveClient.changed();
       await GycLiveClient.owner?.close();
       if (revision !== GycLiveClient.accountRevision) throw new Error('Login superseded');
@@ -186,7 +193,7 @@ export class GycLiveClient {
       if (!GycLiveClient.stopAccountEvents) {
         GycLiveClient.stopAccountEvents = LoginStore.shared().loginEventEmitter.subscribe(GycLiveClient.accountObserver, () => {
           ++GycLiveClient.accountRevision;
-          GycLiveClient.preparedUser = '';
+          GycLiveClient.clearPreparedIdentity();
           GycLiveClient.changed();
           const session = GycLiveClient.owner;
           if (session) GycLiveClient.leave(session).catch(() => {});
@@ -201,8 +208,9 @@ export class GycLiveClient {
       if (!borrowed) { GycLiveClient.ownedUser = userId; GycLiveClient.ownedApp = sdkAppId; }
       // 即使登录回执已失效，也记录本组件实际取得的身份，供后续 logout 安全清理。
       GycLiveClient.preparedUser = userId;
+      GycLiveClient.preparedSig = userSig;
       GycLiveClient.preparedApp = sdkAppId;
-      if (revision !== GycLiveClient.accountRevision) { GycLiveClient.preparedUser = ''; throw new Error('Login superseded'); }
+      if (revision !== GycLiveClient.accountRevision) { GycLiveClient.clearPreparedIdentity(); throw new Error('Login superseded'); }
       GycLiveClient.changed();
       const profile = new UserProfile(userId, nickname || userId, avatarUrl);
       try { LoginStore.shared().setSelfInfo(profile).catch(() => {}); } catch (_) {}
@@ -211,7 +219,7 @@ export class GycLiveClient {
 
   static async logout(): Promise<void> {
     ++GycLiveClient.accountRevision;
-    GycLiveClient.preparedUser = '';
+    GycLiveClient.clearPreparedIdentity();
     GycLiveClient.changed();
     await GycLiveClient.serial(async () => {
       await GycLiveClient.owner?.close();
@@ -220,7 +228,6 @@ export class GycLiveClient {
       }
       GycLiveClient.ownsLogin = false;
       GycLiveClient.ownedUser = ''; GycLiveClient.ownedApp = 0;
-      GycLiveClient.preparedApp = 0;
       GycLiveClient.stopAccountEvents?.(); GycLiveClient.stopAccountEvents = null;
     });
   }
@@ -236,7 +243,7 @@ export class GycLiveClient {
       if (session.closed) throw new Error('Session released');
       GycLiveClient.owner = session;
       // 公共会话先交付原始 join 终态，再通过 sdkLeave 结算清理；清理错误不能覆盖进房错误。
-      await session.open();
+      await session.open(GycLiveClient.preparedApp, GycLiveClient.preparedSig);
     });
   }
   static leave(session: NativeLiveSession): Promise<void> {
@@ -335,7 +342,7 @@ export class NativeLiveSession {
   readonly generation: number;
   readonly preview: boolean;
   private emit: (event: LiveNativeEvent) => void;
-  readonly player: AtomicPlayer | null;
+  readonly player: AtomicPlayer;
   readonly view: AtomicLiveView | null;
   readonly trtc: TrtcAudience | null;
   private route: LivePlaybackMode;
@@ -344,6 +351,7 @@ export class NativeLiveSession {
   private liveEvents: LiveListListener | null = null;
   private playerStopped: boolean = false;
   private selecting: boolean = false;
+  private pendingPlayerError: LiveNativeEvent | null = null;
   readonly audienceRenderer: AudienceRenderController | null;
   closed: boolean = false;
   info: LiveInfo | null = null;
@@ -398,15 +406,16 @@ export class NativeLiveSession {
     this.routeChanged = routeChanged;
     this.route = preview ? LivePlaybackMode.ATOMIC_PLAYER : mode;
     this.trtc = this.route === LivePlaybackMode.ATOMIC_PLAYER ? null : new TrtcAudience(
-      () => this.valid() && !this.channelEnded && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
+      () => this.valid() && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
       () => this.selectRoute(true), () => this.outputBound('OHOS_TRTC'), code => {
         if (this.route === LivePlaybackMode.TRTC) this.playbackError(code);
-      });
-    this.player = this.route === LivePlaybackMode.TRTC ? null : new AtomicPlayer();
-    this.audienceRenderer = preview || !this.player ? null :
+      }, type => this.onChannelEnded(type));
+    this.player = new AtomicPlayer();
+    this.playerStopped = this.route === LivePlaybackMode.TRTC;
+    this.audienceRenderer = preview || this.playerStopped ? null :
       new AudienceRenderController(AtomicLiveViewType.playView, () => this.outputBound());
-    this.view = this.player ? new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView)) : null;
-    if (this.player && this.view) {
+    this.view = this.playerStopped ? null : new AtomicLiveView(this.audienceRenderer ?? AtomicLiveController.create(AtomicLiveViewType.playView));
+    if (this.view) {
       this.player.setView(this.view);
       if (preview) this.player.setVolume(0);
     }
@@ -426,23 +435,26 @@ export class NativeLiveSession {
   }
 
   private onChannelEnded(type: string, message: string = ''): void {
-    if (!this.valid() || this.channelEnded) return;
+    if (!this.valid()) return;
     this.channelEnded = true;
-    this.event({ type: this.preview ? 'previewState' : type, state: 'FAILED', message: message });
+    this.emit({ type: this.preview ? 'previewState' : type, generation: this.generation, state: 'FAILED', message: message });
   }
 
   private onPlayerEngineEvent(liveId: string, payload: string): void {
-    if (liveId !== this.liveId || !this.valid() || this.channelEnded || this.playerStopped || this.selecting) return;
+    if (liveId !== this.liveId || !this.valid()) return;
     let event: LivePlayerEngineEvent;
     try { event = JSON.parse(payload) as LivePlayerEngineEvent; } catch (_) { return; }
     if (!event || typeof event !== 'object') return;
     const message = typeof event.message === 'string' ? event.message : '';
-    // 共享进房的终态来自 LiveListStore，探测播放器的失败不能中断另一条路径。
-    if (this.trtc && (event.type !== 'onPlayerError' || this.route === LivePlaybackMode.AUTO)) return;
     if (event.type === 'onLiveEnded') this.onChannelEnded('ended');
     else if (event.type === 'onKickedOut') this.onChannelEnded('kickedOut', message);
-    else if (event.type === 'onPlayerError') this.event({ type: 'playbackError', state: 'FAILED',
-      code: typeof event.code === 'number' ? event.code : -1, message: message });
+    else if (event.type === 'onPlayerError' && !this.selecting && this.route !== LivePlaybackMode.TRTC) {
+      const error: LiveNativeEvent = { type: 'playbackError', state: 'FAILED',
+        code: typeof event.code === 'number' ? event.code : -1, message: message };
+      // 探测时播放器可能先报错，只有 TRTC 也进房失败才需要补发。
+      if (this.route === LivePlaybackMode.AUTO) this.pendingPlayerError = error;
+      else this.event(error);
+    }
   }
 
   private onPlayerState(liveId: string, payload: string): void {
@@ -467,11 +479,11 @@ export class NativeLiveSession {
     const token = this.playerEventToken;
     this.playerEventToken = null;
     if (token) EngineBridge.unsubscribe(token);
-    if (this.previewListener) this.player?.removeListener(this.previewListener);
+    if (this.previewListener) this.player.removeListener(this.previewListener);
     this.previewListener = null;
   }
 
-  async open(): Promise<void> {
+  async open(sdkAppId: number, userSig: string): Promise<void> {
     if (this.preview) {
       // 预览没有混流输出 hook，只确认已成功返回的 setView，不声称节点挂载或出画。
       this.outputBound();
@@ -480,47 +492,57 @@ export class NativeLiveSession {
       listener.liveEnded = () => this.onChannelEnded('ended');
       listener.kickedOut = (_reason, message) => this.onChannelEnded('kickedOut', message);
       this.previewListener = listener;
-      this.player?.addListener(listener);
-    } else if (this.trtc) {
-      this.trtc.listen(this.context);
-      const listener: LiveListListener = {};
-      listener.onLiveEnded = id => { if (id === this.liveId) this.onChannelEnded('ended'); };
-      listener.onKickedOutOfLive = (id, _reason, message) => {
-        if (id === this.liveId) this.onChannelEnded('kickedOut', message);
-      };
-      this.liveEvents = listener;
-      LiveListStore.shared().addLiveListListener(listener);
-      this.joinAttempted = true;
-      this.info = await LiveListStore.shared().joinLive(this.liveId);
-      this.joined = true;
-      if (this.info.liveID !== this.liveId || !this.info.liveOwner.userID.trim()) throw new Error('Invalid live room or owner');
-    } else if (this.player) {
-      // PlayerListener 不带引擎房间 ID；正式观看按原始 ID 过滤旧房间终态。
+      this.player.addListener(listener);
+    } else {
+      // 互动仅进一个频道。鸿蒙 5.3.6 的 joinLive 路径在主播关播时会进入异常的原生清房流程。
+      if (this.trtc) {
+        const listener: LiveListListener = {};
+        listener.onLiveEnded = id => { if (id === this.liveId) this.onChannelEnded('ended'); };
+        listener.onKickedOutOfLive = (id, _reason, message) => {
+          if (id === this.liveId) this.onChannelEnded('kickedOut', message);
+        };
+        this.liveEvents = listener;
+        LiveListStore.shared().addLiveListListener(listener);
+      }
       this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
       this.joinAttempted = true;
       await this.player.joinChannel(this.liveId);
       this.joined = true;
-      if (this.closed) throw new Error('Session released');
+      this.checkJoining();
       this.info = await LiveListStore.shared().fetchLiveInfo(this.liveId);
+      if (this.trtc && (this.info.liveID !== this.liveId || !this.info.liveOwner.userID.trim())) {
+        throw new Error('Invalid live room or owner');
+      }
     }
-    // 在途取消先交还 join 回执，由 sdkLeave 或已排队的视图销毁负责清理。
-    if (this.closed) throw new Error('Session released');
-    if (!this.valid()) { await this.close(); throw new Error('Session released'); }
-    if (this.channelEnded) throw new Error('Live channel ended while joining');
+    this.checkJoining();
     if (this.route === LivePlaybackMode.AUTO) {
       this.playerStateToken = EngineBridge.subscribe('AtomicPlayer.stateChanged', (liveId, payload) => this.onPlayerState(liveId, payload));
-      this.playerEventToken = EngineBridge.subscribe('AtomicPlayer.event', (liveId, payload) => this.onPlayerEngineEvent(liveId, payload));
     }
-    // AUTO 复用 joinLive，只拉流，不再 joinChannel。先启播再处理进房期间缓存的主播源。
-    this.player?.startPlay(`livekit://liveid=${this.liveId}`);
-    // startPlay 才把 liveID 绑定给音量指令，同房预览转观看需重新恢复音量。
-    this.player?.setVolume(this.preview ? 0 : 100);
-    if (this.trtc && this.info) {
-      this.trtc.subscribe(this.info.liveOwner.userID);
-      if (this.route === LivePlaybackMode.TRTC) this.trtc.enableAudio();
+    if (!this.playerStopped) {
+      this.player.startPlay(`livekit://liveid=${this.liveId}`);
+      // startPlay 才把 liveID 绑定给音量指令，同房预览转观看需重新恢复音量。
+      this.player.setVolume(this.preview ? 0 : 100);
+    }
+    if (this.trtc && this.info && this.route !== LivePlaybackMode.ATOMIC_PLAYER) {
+      this.checkJoining();
+      const entering = this.trtc.enter(this.liveId, this.info.liveOwner.userID, sdkAppId, this.identity, userSig, this.context);
+      if (this.route === LivePlaybackMode.TRTC) {
+        const result = await entering;
+        this.checkJoining();
+        if (result <= 0) throw new Error('TRTC entry failed');
+        this.trtc.enableAudio();
+      } else {
+        // 自动模式不等媒体探测结果才启用互动。
+        entering.then(result => { if (result <= 0) this.selectRoute(false, this.pendingPlayerError); });
+      }
     }
     // 完整观看等 common 确认 joined 后由 sdkObserve 启用，避免初始状态被提前丢弃。
     this.timer = setInterval(() => this.stateChanged(), 250);
+  }
+
+  private checkJoining(): void {
+    if (this.channelEnded) throw new Error('Live channel ended while joining');
+    if (!this.valid()) throw new Error('Session released');
   }
 
   private playbackError(code: number): void {
@@ -528,25 +550,27 @@ export class NativeLiveSession {
   }
 
   private stopPlayer(): void {
-    if (!this.player || this.playerStopped) return;
+    if (this.playerStopped) return;
     this.player.stopPlay();
     this.playerStopped = true;
   }
 
-  private selectRoute(trtcReady: boolean): void {
-    if (this.route !== LivePlaybackMode.AUTO || !this.valid() || this.channelEnded || !this.joined ||
-      !this.player || !this.trtc || this.selecting) return;
+  private selectRoute(trtcReady: boolean, fallbackError: LiveNativeEvent | null = null): void {
+    if (this.route !== LivePlaybackMode.AUTO || !this.valid() || !this.joined ||
+      !this.trtc || this.selecting) return;
     this.selecting = true;
+    this.pendingPlayerError = null;
     try {
       if (!trtcReady) {
         this.route = LivePlaybackMode.ATOMIC_PLAYER;
         this.routeChanged(this.route);
-        this.trtc.stopVideo();
+        // 混流已选定，立即退出探测房间。最终清理仍会等待并报告同一退出结果。
+        try { this.trtc.stopVideo(); } finally { this.trtc.exit().catch(() => {}); }
         this.removePlayerState();
       } else {
         this.stopPlayer();
-        this.removePlayerEvents();
-        if (!this.valid() || this.channelEnded) return;
+        this.removePlayerState();
+        if (!this.valid()) return;
         this.audienceRenderer?.retire();
         this.route = LivePlaybackMode.TRTC;
         this.routeChanged(this.route);
@@ -558,9 +582,11 @@ export class NativeLiveSession {
       return;
     }
     this.selecting = false;
+    if (fallbackError) this.event(fallbackError);
   }
 
   canUsePictureInPicture(): boolean {
+    if (!this.valid()) return false;
     if (this.route === LivePlaybackMode.TRTC) return this.trtc?.canUsePictureInPicture() === true;
     return this.route === LivePlaybackMode.ATOMIC_PLAYER && this.audienceRenderer?.canUsePictureInPicture() === true;
   }
@@ -578,8 +604,9 @@ export class NativeLiveSession {
   }
 
   observe(): void {
-    if (this.closed || !this.joined) return;
-    if (!this.observing) {
+    if (!this.valid() || !this.joined) return;
+    const initial = !this.observing;
+    if (initial) {
       this.observing = true;
       this.barrage = BarrageStore.create(this.liveId);
       this.audienceStore = LiveAudienceStore.create(this.liveId);
@@ -590,7 +617,14 @@ export class NativeLiveSession {
       this.likeStore.addLikeListener(this.likeListener);
     }
     this.messages(); this.audience(); this.stateChanged();
-    this.fetchAudience();
+    if (initial && this.audienceDelta && !this.audienceSubscribed && this.lastAudienceCount <= 0) {
+      // 首次快照可能还未同步。只补读人数，面板请求独立排队并保留自己的请求号。
+      GycLiveClient.scheduleAudienceFetch(async () => {
+        if (!this.valid() || this.audienceSubscribed || !this.audienceStore || this.lastAudienceCount > 0) return;
+        await this.audienceStore.fetchAudienceList();
+        this.audienceCount();
+      });
+    } else this.fetchAudience();
   }
   setAudienceSubscribed(subscribed: boolean, requestId: number): boolean {
     if (!this.audienceDelta) return true;
@@ -682,7 +716,7 @@ export class NativeLiveSession {
   private requireFollowTarget(userId: string): void {
     if (!this.valid() || !this.joined || !userId || userId !== this.info?.liveOwner.userID) throw new Error('Invalid follow target');
   }
-  private valid(): boolean { return !this.closed && GycLiveClient.isReady() && this.identity === GycLiveClient.currentUserId(); }
+  private valid(): boolean { return !this.closed && !this.channelEnded && GycLiveClient.isReady() && this.identity === GycLiveClient.currentUserId(); }
   private memberChanged(user: LiveUserInfo, joined: boolean): void {
     this.event({ type: 'memberChanged', user: { id: user.userID, name: user.userName, avatarUrl: user.avatarURL },
       joined: joined, timestampSeconds: Date.now() / 1000 });
@@ -756,10 +790,10 @@ export class NativeLiveSession {
     this.event(event);
   }
   private stateChanged(): void {
-    if (this.closed) return;
+    if (this.closed || this.channelEnded) return;
     if (!this.valid()) { this.emit({ type: 'visibility', ready: false }); return; }
     if (this.preview) {
-      const state = this.player?.getState().playbackStatus;
+      const state = this.player.getState().playbackStatus;
       const name = state === PlayerPlaybackStatus.PLAYING ? 'PLAYING' : 'LOADING';
       if (name !== this.lastState) { this.lastState = name; this.event({ type: 'previewState', state: name }); }
     } else if (this.audienceStore && this.barrage) {
@@ -806,12 +840,9 @@ export class NativeLiveSession {
     cleanup.forEach(action => { try { action(); } catch (_) { cleanupFailed = true; } });
     try {
       try {
-        if (this.joinAttempted) {
-          if (this.trtc) await LiveListStore.shared().leaveLive();
-          else this.player?.leaveChannel();
-        }
+        if (this.joinAttempted) this.player.leaveChannel();
       } finally {
-        this.trtc?.restoreReceiveMode();
+        if (this.trtc) await this.trtc.exit();
       }
       if (cleanupFailed) throw new Error('SDK cleanup failed');
     } finally {
