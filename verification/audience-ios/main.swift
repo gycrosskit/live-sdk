@@ -7,6 +7,7 @@ class LegacyObserver: GycAudiencePlayerObserver {
     var lists: [[String]] = []
     var listCounts: [Int32] = []
     var members = 0
+    var comments: [String] = []
     var joined: (() -> Void)?
     var ended: (() -> Void)?
     var failed: (() -> Void)?
@@ -18,7 +19,7 @@ class LegacyObserver: GycAudiencePlayerObserver {
     func onLiveEnded() { events.append("ended"); ended?() }
     func onKickedOut() { events.append("kicked") }
     func onInteractionReady() { events.append("ready") }
-    func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String, senderName: String, senderAvatarUrl: String, content: String) {}
+    func onBarrageReceived(sequence: Int64, timestampSeconds: Double, senderId: String, senderName: String, senderAvatarUrl: String, content: String) { comments.append(content) }
     func onLikesReceived(count: Int32) {}
     func onAudienceChanged(userIds: [String], userNames: [String], userAvatarUrls: [String], count: Int32) {
         lists.append(userIds); listCounts.append(count)
@@ -308,6 +309,7 @@ MainActor.assumeIsolated {
 
     let observer = LegacyObserver()
     let view = client.makeAudienceView(liveId: "current", playbackMode: .atomicPlayer, observer: observer)
+    assert(BarrageStore.latest == nil, "Do not prime before joining")
     let event = EngineBridge.handlers.values.first!
     let failure = #"{"type":"onPlayerError","code":-43,"message":"private"}"#
     event("current", failure)
@@ -315,14 +317,24 @@ MainActor.assumeIsolated {
     assert(observer.events.isEmpty, "Unjoined room received a playback error")
     AtomicPlayer.pendingJoin?(.success(()))
     drain()
+    let barrages = BarrageStore.latest!
+    assert(barrages.state.value.messageList.count == 1 && observer.comments.isEmpty)
+    barrages.receive("first")
+    drain()
+    assert(observer.comments == ["first"])
+    barrages.receive("second")
+    drain()
+    assert(observer.comments == ["first", "second"], "No local send or replay required")
     assert(AtomicPlayer.operations.suffix(3) == ["join current", "play livekit://liveid=current", "volume 100"])
     event("other", failure)
     event("current", failure)
     drain()
     assert(observer.events == ["joined", "ready", "error -43"])
     event("current", failure)
+    barrages.state.value.messageList.append(Barrage("late"))
     client.releaseAudienceView(view: view, callback: ReleaseCallback())
     drain()
+    assert(observer.comments == ["first", "second"])
     assert(observer.events == ["joined", "ready", "error -43"], "Queued error escaped release")
 
     let rejected = LegacyObserver()
@@ -330,6 +342,9 @@ MainActor.assumeIsolated {
     let rejectedEvent = EngineBridge.handlers.values.first!
     AtomicPlayer.pendingJoin?(.failure(ErrorInfo(code: -3, message: "rejected")))
     drain()
+    withExtendedLifetime(barrages) {
+        assert(BarrageStore.latest === barrages, "Failed join must not create a barrage store")
+    }
     rejectedEvent("rejected", failure)
     drain()
     assert(rejected.events == ["join failed -3"], "Failed join also delivered a playback error")
@@ -362,6 +377,9 @@ MainActor.assumeIsolated {
     original.onFirstVideoFrame("owner", streamType: .big, width: 360, height: 180)
     store.pendingJoin?(.success(LiveInfo(liveID: "auto")))
     drain()
+    BarrageStore.latest!.receive("auto")
+    drain()
+    assert(observer.comments == ["auto"])
     let player = AtomicPlayer.latest!
     assert(view.subviews.count == 2 && observer.events == ["joined", "ready"])
     assert(AtomicPlayer.operations == ["play livekit://liveid=auto", "volume 100"])
