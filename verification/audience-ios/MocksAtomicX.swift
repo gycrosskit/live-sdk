@@ -26,18 +26,37 @@ public struct LiveUserInfo: Equatable {
     public let avatarURL = "avatar"
     public init(_ userID: String) { self.userID = userID }
 }
-public enum MessageType: Equatable { case text }
+public enum BarrageType: Equatable { case text, custom }
 public struct Barrage: Equatable {
     public let sequence = 0
     public let timestampInSecond = 0.0
     public let sender = LiveUserInfo("sender")
-    public let textContent = ""
-    public let messageType = MessageType.text
+    public var textContent: String
+    public init(_ text: String = "") { textContent = text }
+    public var liveID = ""
+    public var businessID = ""
+    public var messageType = BarrageType.text
 }
 public struct BarrageState { public var messageList: [Barrage] = [] }
 public final class BarrageStore {
     public let state = StoreState(BarrageState())
-    public static func create(liveID: String) -> BarrageStore { BarrageStore() }
+    public static weak var latest: BarrageStore?
+    private let liveID: String
+    private init(liveID: String) { self.liveID = liveID }
+    public static func create(liveID: String) -> BarrageStore {
+        let store = BarrageStore(liveID: liveID)
+        latest = store
+        return store
+    }
+    public func appendLocalTip(message: Barrage) {
+        assert(message.liveID == liveID && message.messageType == .custom && message.textContent.isEmpty)
+        assert(message.businessID == "gycrosskit.local.barrage.init")
+        state.value.messageList.append(message)
+    }
+    public func receive(_ text: String) {
+        guard state.value.messageList.contains(where: { $0.messageType == .custom }) else { return }
+        state.value.messageList.append(Barrage(text))
+    }
     public func sendTextMessage(text: String, extensionInfo: String?, completion: (Result<Void, ErrorInfo>) -> Void) { completion(.success(())) }
 }
 public enum LikeEvent { case onReceiveLikesMessage(String, UInt, LiveUserInfo) }

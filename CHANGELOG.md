@@ -1,9 +1,13 @@
 # 更新记录
 
-## 2.1.2（仅 OHPM）
+## 2.1.2（Maven / iOS Git Pod）
+
+- 修复 Android 和 iOS 冷启动后首次观看时，观众未发言就收不到其他人评论的问题。仅使用本地提示初始化，不发送群消息。
+
+## 2.1.2（OHPM）
 
 - 修复 `AUTO` 选路前 TRTC 异常退房与播放器报错先后到达时漏报 `playbackError` 的问题。播放器正常接管时不报错。
-- 仅升级鸿蒙 HAR，Maven 与 iOS Git Pod 继续使用 2.1.1。
+- 鸿蒙 HAR 已独立发布，本次不重复发布。
 
 ## 2.1.1（Maven / iOS Git Pod / OHPM）
 
