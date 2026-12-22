@@ -19,7 +19,6 @@ class PublicationInventoryTest(unittest.TestCase):
         pod = version("GycLiveNative.podspec", r"^\s*s\.version\s*=\s*'([^']+)'")
         har = version("ohos/live-native/oh-package.json5", r'^\s*"version"\s*:\s*"([^"]+)"')
         app = version("ohos/AppScope/app.json5", r'^\s*"versionName"\s*:\s*"([^"]+)"')
-        # 这次只升级鸿蒙原生包，宿主仍使用原有 Kotlin 和 iOS 制品。
         self.assertEqual("2.1.2", maven)
         self.assertEqual("2.1.2", pod)
         self.assertEqual("2.1.2", har)
