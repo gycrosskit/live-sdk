@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import io.trtc.tuikit.atomicxcore.api.CompletionHandler
 import io.trtc.tuikit.atomicxcore.api.barrage.Barrage
 import io.trtc.tuikit.atomicxcore.api.barrage.BarrageStore
+import io.trtc.tuikit.atomicxcore.api.barrage.BarrageType
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceListener
 import io.trtc.tuikit.atomicxcore.api.live.LiveAudienceStore
 import io.trtc.tuikit.atomicxcore.api.live.LiveInfo
@@ -364,6 +365,12 @@ class AtomicAudienceView(
                 scope.launch {
                     store.barrageState.messageList.collectLatest(::appendNewBarrages)
                 }
+                // 5.4.1 冷启动只查询状态不会激活收信。用纯本地提示触发模块，不发送群消息。
+                try {
+                    store.appendLocalTip(localBarrageTip(liveId))
+                } catch (error: RuntimeException) {
+                    AtomicAudienceRuntimeRegistry.warning("AtomicX 本地弹幕初始化失败", error)
+                }
             }
         } catch (error: Throwable) {
             AtomicAudienceRuntimeRegistry.warning(
@@ -564,7 +571,7 @@ class AtomicAudienceView(
     }
 
     private fun appendNewBarrages(incoming: List<Barrage>) {
-        snapshotStore.appendBarrageSnapshot(incoming.map(Barrage::toAudienceMessageSnapshot))
+        snapshotStore.appendBarrageSnapshot(incoming.mapNotNull(Barrage::toAudienceMessageSnapshot))
     }
 
     /**
@@ -600,13 +607,24 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-private fun Barrage.toAudienceMessageSnapshot() = LiveAudienceMessageSnapshot(
-    sequence = sequence,
-    timestampSeconds = timestampInSecond.toDouble(),
-    senderId = sender.userID,
-    senderName = sender.userName,
-    senderAvatarUrl = sender.avatarURL,
-    content = textContent,
-    businessId = businessID,
-    data = data,
+private const val LOCAL_BARRAGE_INIT = "gycrosskit.local.barrage.init"
+
+internal fun localBarrageTip(liveId: String) = Barrage(
+    liveID = liveId,
+    messageType = BarrageType.CUSTOM,
+    businessID = LOCAL_BARRAGE_INIT,
 )
+
+internal fun Barrage.toAudienceMessageSnapshot(): LiveAudienceMessageSnapshot? {
+    if (messageType == BarrageType.CUSTOM && businessID == LOCAL_BARRAGE_INIT && data.isEmpty()) return null
+    return LiveAudienceMessageSnapshot(
+        sequence = sequence,
+        timestampSeconds = timestampInSecond.toDouble(),
+        senderId = sender.userID,
+        senderName = sender.userName,
+        senderAvatarUrl = sender.avatarURL,
+        content = textContent,
+        businessId = businessID,
+        data = data,
+    )
+}

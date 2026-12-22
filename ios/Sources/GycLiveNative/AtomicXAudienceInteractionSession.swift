@@ -84,6 +84,15 @@ final class AtomicXAudienceInteractionSession {
         }
         .store(in: &cancellables)
 
+        // AtomicX 5.4.1 冷启动只订阅状态可能收不到首批评论。用本地提示激活弹幕模块，
+        // 不发送群消息或修改禁言状态；自定义空内容不会通过上面的文字过滤。
+        var marker = Barrage()
+        marker.liveID = liveID
+        marker.messageType = .custom
+        marker.businessID = "gycrosskit.local.barrage.init"
+        marker.textContent = ""
+        barrageStore.appendLocalTip(message: marker)
+
         likeStore.likeEventPublisher
             .receive(on: RunLoop.main)
             .sink { [weak self] event in
