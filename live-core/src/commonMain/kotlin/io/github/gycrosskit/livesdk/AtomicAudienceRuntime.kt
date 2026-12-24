@@ -49,22 +49,31 @@ object AtomicAudienceRuntimeRegistry {
 
     /** 组件接线层统一通过已安装的宿主出口记录日志，不自行输出账号或凭据。 */
     fun log(level: AtomicAudienceLogLevel, message: String, error: Throwable? = null) {
-        runtime?.log(level, message, error)
+        runtime?.logSafely(level, message, error)
     }
 
     internal fun info(message: String) {
-        runtime?.log(AtomicAudienceLogLevel.INFO, message)
+        log(AtomicAudienceLogLevel.INFO, message)
     }
 
     internal fun warning(message: String, error: Throwable? = null) {
-        runtime?.log(AtomicAudienceLogLevel.WARNING, message, error)
+        log(AtomicAudienceLogLevel.WARNING, message, error)
     }
 
     internal fun error(message: String, error: Throwable? = null) {
-        runtime?.log(AtomicAudienceLogLevel.ERROR, message, error)
+        log(AtomicAudienceLogLevel.ERROR, message, error)
     }
 
     internal fun showMessage(message: String) {
         runtime?.showMessage(message)
+    }
+}
+
+/** 宿主日志失败不能打断已取得共享房间令牌的进退房流程。 */
+internal fun AtomicAudienceRuntime.logSafely(level: AtomicAudienceLogLevel, message: String, error: Throwable?) {
+    try {
+        log(level, message, error)
+    } catch (_: Exception) {
+        // 日志出口本身失败，不能递归上报。
     }
 }

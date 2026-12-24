@@ -223,6 +223,7 @@ internal class KuiklyNativeLiveController(
                 audienceRequest.value = event.optLong("audienceRequestId").takeIf {
                     event.opt("enabled") == true && it > 0
                 }
+                if (audienceRequest.value == null) audienceListResults.value = null
                 sendAudienceListRequest(generation)
             }
             "sendBarrage" -> audience?.sendBarrage(event.optString("message"), event.optString("operationId")) { ok, message -> complete(ok, message) } ?: complete(false, "Not ready")

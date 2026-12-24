@@ -14,7 +14,7 @@ internal class LiveAudienceSnapshotStore(
     // 内部去重队列不直接暴露给 UI，只发布不可变快照。
     private val messages = ArrayDeque<LiveAudienceMessageSnapshot>()
     private val knownMessageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
-    private val barrageKeys = mutableSetOf<LiveAudienceMessageIdentity>()
+    private var barrageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
     private var syntheticMessageSequence = -1L
 
     // 两端 SDK 回调统一在主线程更新；快照只由这个 StateFlow 持有。
@@ -82,9 +82,41 @@ internal class LiveAudienceSnapshotStore(
     }
 
     /** SDK 累计列表独立去重，不能因 UI 的 200 条窗口淘汰而重放旧弹幕。 */
-    fun appendBarrageSnapshot(incoming: List<LiveAudienceMessageSnapshot>): Int {
-        barrageKeys.retainAll(incoming.mapTo(mutableSetOf()) { it.identityKey })
-        return appendMessages(incoming.filter { barrageKeys.add(it.identityKey) })
+    fun <T> appendBarrageSnapshot(
+        incoming: List<T>,
+        identity: (T, LiveAudienceMessageIdentity?) -> LiveAudienceMessageIdentity?,
+        convert: (T) -> LiveAudienceMessageSnapshot,
+    ): Int {
+        // SDK 只提供累计列表。完整比对旧前缀，不能仅凭末项或长度推断中间没有替换。
+        val previous = barrageKeys.iterator()
+        var expected = if (previous.hasNext()) previous.next() else null
+        val added = mutableListOf<LiveAudienceMessageSnapshot>()
+        for (item in incoming) {
+            val key = identity(item, expected) ?: continue
+            if (expected != null) {
+                if (expected != key) return reconcileBarrages(incoming, identity, convert)
+                expected = if (previous.hasNext()) previous.next() else null
+                continue
+            }
+            if (barrageKeys.add(key)) added.add(convert(item))
+        }
+        if (expected != null) return reconcileBarrages(incoming, identity, convert)
+        return appendMessages(added)
+    }
+
+    private fun <T> reconcileBarrages(
+        incoming: List<T>,
+        identity: (T, LiveAudienceMessageIdentity?) -> LiveAudienceMessageIdentity?,
+        convert: (T) -> LiveAudienceMessageSnapshot,
+    ): Int {
+        val current = linkedSetOf<LiveAudienceMessageIdentity>()
+        val added = mutableListOf<LiveAudienceMessageSnapshot>()
+        for (item in incoming) {
+            val key = identity(item, null) ?: continue
+            if (current.add(key) && key !in barrageKeys) added.add(convert(item))
+        }
+        barrageKeys = current
+        return appendMessages(added)
     }
 
     /**
@@ -135,7 +167,7 @@ internal class LiveAudienceSnapshotStore(
 }
 
 /** 使用结构化键避免字段内容包含分隔符时产生误判，同时保留重连后的综合去重语义。 */
-private data class LiveAudienceMessageIdentity(
+internal data class LiveAudienceMessageIdentity(
     val senderId: String,
     val sequence: Long,
     val timestampSeconds: Double,
@@ -145,7 +177,7 @@ private data class LiveAudienceMessageIdentity(
     val kind: LiveAudienceMessageKind,
 )
 
-private val LiveAudienceMessageSnapshot.identityKey: LiveAudienceMessageIdentity
+internal val LiveAudienceMessageSnapshot.identityKey: LiveAudienceMessageIdentity
     get() = LiveAudienceMessageIdentity(
         senderId = senderId,
         sequence = sequence,

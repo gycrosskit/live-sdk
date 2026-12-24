@@ -151,8 +151,11 @@ class IosAtomicAudienceView(
             override fun onJoinFailed(code: Int, message: String) {
                 snapshotStore.updateLoading(false)
                 releaseResources()
-                listener.onJoinFailed(code, message)
-                finishUnmountedJoin()
+                try {
+                    listener.onJoinFailed(code, message)
+                } finally {
+                    finishUnmountedJoin()
+                }
             }
 
             override fun onLiveUnavailable(message: String) {
@@ -388,6 +391,7 @@ class IosAtomicAudienceView(
     internal fun setAudienceListRequest(requestId: Long?) {
         if (audienceListRequest == requestId) return
         audienceListRequest = requestId
+        if (requestId == null) snapshotStore.audienceListResults.value = null
         audienceListSubscribed = requestId != null
         if (requestId != null && bridge !is IosLiveAudienceSubscriptionBridge) refreshAudience()
     }
@@ -419,7 +423,7 @@ class IosAtomicAudienceView(
         val view = nativeView
         nativeView = null
         nativeHost = null
-        view?.removeFromSuperview()
+        cleanupAudienceResource("移除观看视图") { view?.removeFromSuperview() }
         if (view == null) {
             onFinished(true, 0, "")
             return
@@ -439,9 +443,9 @@ class IosAtomicAudienceView(
         if (resourcesReleased) return
         resourcesReleased = true
         snapshotStore.updateInteractionReady(false)
-        roomInfoController.release()
-        scope.cancel()
-        likeBatcher.release()
+        cleanupAudienceResource("释放房间信息") { roomInfoController.release() }
+        cleanupAudienceResource("取消观看协程") { scope.cancel() }
+        cleanupAudienceResource("释放点赞") { likeBatcher.release() }
     }
 }
 
