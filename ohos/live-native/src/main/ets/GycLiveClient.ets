@@ -4,6 +4,7 @@ import { AtomicPlayer, AtomicLiveController, AtomicLiveView, AtomicLiveViewType,
   PlayerListener, PlayerPlaybackStatus, UserProfile, V2TIMManager, EngineBridge, SubscriptionToken, ErrorInfo } from '@tencentcloud/atomicxcore';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AtomicLiveControllerImpl } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicLiveControllerImpl';
 import { AtomicSeatLayout, AtomicViewListMode } from '@tencentcloud/atomicxcore/src/main/ets/impl/view/live_view/AtomicSeatLayout';
 
@@ -361,6 +362,7 @@ export class NativeLiveSession {
   private closing: Promise<void> | null = null;
   private stopPresentation: () => Promise<void>;
   private timer: number = -1;
+  private probeTicks: number = 0;
   private observing: boolean = false;
   private readonly audienceDelta: boolean;
   private audienceSubscribed: boolean;
@@ -461,7 +463,7 @@ export class NativeLiveSession {
 
   private onPlayerState(liveId: string, payload: string): void {
     // AtomicX 5.3.6 的 getState() 丢失来源房间，其他房间的迟到状态不能决定本次播放路径。
-    if (liveId !== this.liveId || this.route !== LivePlaybackMode.AUTO || !this.valid()) return;
+    if (liveId !== this.liveId || this.route !== LivePlaybackMode.AUTO || this.selecting || !this.valid()) return;
     let event: LivePlayerStateEvent;
     try { event = JSON.parse(payload) as LivePlayerStateEvent; } catch (_) { return; }
     if (!event) return;
@@ -472,17 +474,20 @@ export class NativeLiveSession {
 
   private removePlayerState(): void {
     const token = this.playerStateToken;
-    this.playerStateToken = null;
     if (token) EngineBridge.unsubscribe(token);
+    this.playerStateToken = null;
   }
 
   private removePlayerEvents(): void {
-    this.removePlayerState();
-    const token = this.playerEventToken;
-    this.playerEventToken = null;
-    if (token) EngineBridge.unsubscribe(token);
-    if (this.previewListener) this.player.removeListener(this.previewListener);
-    this.previewListener = null;
+    try {
+      this.removePlayerState();
+    } finally {
+      const token = this.playerEventToken;
+      this.playerEventToken = null;
+      if (token) EngineBridge.unsubscribe(token);
+      if (this.previewListener) this.player.removeListener(this.previewListener);
+      this.previewListener = null;
+    }
   }
 
   async open(sdkAppId: number, userSig: string): Promise<void> {
@@ -539,7 +544,14 @@ export class NativeLiveSession {
       }
     }
     // 完整观看等 common 确认 joined 后由 sdkObserve 启用，避免初始状态被提前丢弃。
-    this.timer = setInterval(() => this.stateChanged(), 250);
+    this.timer = setInterval(() => {
+      // 复用状态时钟。慢探测仅告警，迟到的房主发布或播放器信号仍可选路。
+      if (this.route === LivePlaybackMode.AUTO && !this.selecting && this.probeTicks < 40 &&
+        ++this.probeTicks === 40 && this.valid()) {
+        hilog.warn(0x30, 'GycLiveSdk', 'AUTO 等待媒体信号已达 10 秒');
+      }
+      this.stateChanged();
+    }, 250);
   }
 
   private checkJoining(): void {
@@ -565,13 +577,12 @@ export class NativeLiveSession {
     try {
       if (!trtcReady) {
         this.route = LivePlaybackMode.ATOMIC_PLAYER;
-        this.routeChanged(this.route);
-        // 混流已选定，立即退出探测房间。最终清理仍会等待并报告同一退出结果。
-        try { this.trtc.stopVideo(); } finally { this.trtc.exit().catch(() => {}); }
-        this.removePlayerState();
+        // 即使视图切换失败也必须结束探测房间，最终离房继续等待同一退出回执。
+        try { this.routeChanged(this.route); } finally {
+          try { this.trtc.stopVideo(); } finally { this.trtc.exit().catch(() => {}); }
+        }
       } else {
         this.stopPlayer();
-        this.removePlayerState();
         if (!this.valid()) return;
         this.audienceRenderer?.retire();
         this.route = LivePlaybackMode.TRTC;
@@ -582,6 +593,11 @@ export class NativeLiveSession {
       // 未确认停播时绝不能解静音。失败留给当前会话处理，不重试切路。
       this.playbackError(-1);
       return;
+    } finally {
+      try { this.removePlayerState(); } catch (_) {
+        // 选路已经结束，清理时重试；晚到的引擎统计不能再次触发切换。
+        hilog.warn(0x30, 'GycLiveSdk', '取消播放状态订阅失败');
+      }
     }
     this.selecting = false;
     if (fallbackError) this.event(fallbackError);

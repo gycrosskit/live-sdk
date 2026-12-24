@@ -1,6 +1,8 @@
 package io.github.gycrosskit.livesdk
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import com.tencent.rtmp.ui.TXCloudVideoView
@@ -8,6 +10,26 @@ import com.tencent.trtc.TRTCCloud
 import com.tencent.trtc.TRTCCloudDef.TRTC_VIDEO_STREAM_TYPE_BIG
 import com.tencent.trtc.TRTCCloudListener
 import com.tencent.trtc.TRTCStatistics
+
+/** SDK 统计从任意线程到达。选路结束后不再扫描统计或向 Main 投递主流确认。 */
+internal class AndroidPlaybackProbe(private val slow: () -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile var owner: String? = null
+        private set
+    private val warning = Runnable { if (owner != null) runCatching(slow) }
+
+    fun start(ownerId: String) {
+        owner = ownerId
+        // 无媒体证据时仍可能收到迟到的发布或首帧，超时只记录一次。
+        main.postDelayed(warning, 10_000L)
+    }
+
+    fun finish() {
+        if (owner == null) return
+        owner = null
+        main.removeCallbacks(warning)
+    }
+}
 
 /** 复用 joinLive 的主 TRTC。探测期间只有播放器出声，确定来源后不再反复切换。 */
 internal class AndroidSharedPlayback(
@@ -27,6 +49,8 @@ internal class AndroidSharedPlayback(
     private var audioSubscribed = false
     private var generation = 0
     @Volatile private var binding = 0
+    private val probe = AndroidPlaybackProbe { AtomicAudienceRuntimeRegistry.warning("AUTO 等待媒体信号已达 10 秒") }
+    private var rendererAttached = false
     private var stopObserving: (() -> Unit)? = null
 
     fun prepare() {
@@ -39,7 +63,11 @@ internal class AndroidSharedPlayback(
 
     fun start(liveId: String, ownerId: String) {
         owner = ownerId
+        videos.retainAll(setOf(owner))
+        audios.retainAll(setOf(owner))
         if (selected == LivePlaybackMode.AUTO) {
+            probe.start(owner)
+            rendererAttached = true
             AndroidAtomicPlayback.renderer.attach(container, attachment)
             if (closed) {
                 AndroidAtomicPlayback.renderer.detach(container, attachment)
@@ -70,7 +98,7 @@ internal class AndroidSharedPlayback(
 
     private fun available(users: MutableSet<String>, id: String, enabled: Boolean) {
         AtomicMainThread.post {
-            if (closed || selected == LivePlaybackMode.ATOMIC_PLAYER) return@post
+            if (closed || selected == LivePlaybackMode.ATOMIC_PLAYER || (owner.isNotEmpty() && id != owner)) return@post
             if (enabled) users.add(id) else users.remove(id)
             updateStreams()
         }
@@ -94,65 +122,82 @@ internal class AndroidSharedPlayback(
 
     override fun onFirstVideoFrame(id: String?, stream: Int, width: Int, height: Int) {
         val epoch = binding
-        if (epoch != 0 && stream == TRTC_VIDEO_STREAM_TYPE_BIG && width > 0 && height > 0) confirm(epoch, id)
+        if (epoch == 0 || id == null || id != probe.owner) return
+        if (stream == TRTC_VIDEO_STREAM_TYPE_BIG && width > 0 && height > 0) confirm(epoch, id)
     }
 
     override fun onStatistics(statistics: TRTCStatistics) {
         val epoch = binding
         if (epoch == 0) return
-        statistics.remoteArray?.forEach {
-            if (it.streamType == TRTC_VIDEO_STREAM_TYPE_BIG && it.frameRate > 0) confirm(epoch, it.userId)
+        val target = probe.owner ?: return
+        val samples = statistics.remoteArray ?: return
+        if (samples.any { it.userId == target && it.streamType == TRTC_VIDEO_STREAM_TYPE_BIG && it.frameRate > 0 }) {
+            confirm(epoch, target)
         }
     }
 
-    private fun confirm(epoch: Int, id: String?) {
+    private fun confirm(epoch: Int, id: String) {
         AtomicMainThread.post {
-            if (closed || selected != LivePlaybackMode.AUTO || binding != epoch || owner != id) return@post
+            if (closed || selected != LivePlaybackMode.AUTO || binding != epoch || probe.owner != id) return@post
             if (stopObserving != null && AndroidAtomicPlayback.events.ready) {
                 selectAtomic()
                 return@post
             }
+            probe.finish()
+            if (!stopPlayer() || closed) return@post
             selected = LivePlaybackMode.TRTC
-            stopPlayer()
-            AtomicAudienceRuntimeRegistry.info("AUTO 已选择 TRTC 主播主流")
             updateStreams()
+            AtomicAudienceRuntimeRegistry.info("AUTO 已选择 TRTC 主播主流")
         }
     }
 
     private fun selectAtomic() {
         if (closed || selected != LivePlaybackMode.AUTO) return
         selected = LivePlaybackMode.ATOMIC_PLAYER
+        probe.finish()
+        videos.clear()
+        audios.clear()
+        cleanupAudienceResource("停止 TRTC 探测视频") { stopVideo() }
+        cleanupAudienceResource("移除 TRTC 探测视图") { container.removeView(video) }
         AtomicAudienceRuntimeRegistry.info("AUTO 已选择 AtomicPlayer")
-        stopVideo()
-        container.removeView(video)
     }
 
     private fun stopVideo() {
         if (binding == 0) return
-        binding = 0
         cloud.stopRemoteView(owner, TRTC_VIDEO_STREAM_TYPE_BIG)
+        binding = 0
     }
 
-    private fun stopPlayer() {
-        val stop = stopObserving ?: return
-        stopObserving = null
-        stop()
-        try {
-            AndroidAtomicPlayback.player.setVolume(0)
-            AndroidAtomicPlayback.player.stopPlay()
-        } finally {
-            AndroidAtomicPlayback.renderer.detach(container, attachment)
+    private fun stopPlayer(): Boolean {
+        stopObserving?.let { stop ->
+            cleanupAudienceResource("取消播放器事件") { stop() }
+            cleanupAudienceResource("静音 AtomicPlayer") { AndroidAtomicPlayback.player.setVolume(0) }
+            cleanupAudienceResource("停止 AtomicPlayer") {
+                AndroidAtomicPlayback.player.stopPlay()
+                stopObserving = null
+            }
         }
+        if (rendererAttached) cleanupAudienceResource("解绑 AtomicPlayer") {
+            AndroidAtomicPlayback.renderer.detach(container, attachment)
+            rendererAttached = false
+        }
+        // 停播失败时保留退出重试机会，绝不能再开启另一条音轨。
+        if (stopObserving != null && !closed) {
+            probe.finish()
+            onPlayerError(-1)
+        }
+        return stopObserving == null
     }
 
     fun close() {
         if (closed) return
         closed = true
-        cloud.removeListener(this)
+        probe.finish()
+        cleanupAudienceResource("移除 TRTC 监听") { cloud.removeListener(this) }
         stopPlayer()
-        stopVideo()
-        if (audioSubscribed) cloud.muteRemoteAudio(owner, true)
-        cloud.setDefaultStreamRecvMode(true, true)
-        container.removeView(video)
+        cleanupAudienceResource("停止 TRTC 视频") { stopVideo() }
+        if (audioSubscribed) cleanupAudienceResource("静音 TRTC") { cloud.muteRemoteAudio(owner, true) }
+        cleanupAudienceResource("恢复 TRTC 默认接收模式") { cloud.setDefaultStreamRecvMode(true, true) }
+        cleanupAudienceResource("移除 TRTC 视图") { container.removeView(video) }
     }
 }

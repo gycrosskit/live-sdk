@@ -34,6 +34,26 @@ final class CountObserver: LegacyObserver, GycAudienceCountObserver {
 }
 func drain() { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
 MainActor.assumeIsolated {
+    var warnings = 0
+    GycLiveClient.shared.setLogger { level, message in
+        if level == .warning && message.contains("AUTO") { warnings += 1 }
+    }
+    let probe = LivePlaybackProbe()
+    probe.start(owner: "owner", delay: 0)
+    drain()
+    assert(warnings == 1 && probe.owner == "owner")
+    probe.finish()
+    assert(probe.owner == nil)
+    let released = LivePlaybackProbe()
+    released.start(owner: "other", delay: 0)
+    released.finish()
+    drain()
+    assert(warnings == 1 && released.owner == nil)
+    GycLiveClient.shared.setLogger { _, _ in }
+    print("AUTO: delayed signal still accepted and pending warning cancelled on release: PASS")
+}
+
+MainActor.assumeIsolated {
     let legacy = AtomicXAudienceInteractionSession(), oldObserver = LegacyObserver()
     legacy.bind(liveID: "legacy", observer: oldObserver)
     drain()
@@ -325,6 +345,13 @@ MainActor.assumeIsolated {
     barrages.receive("second")
     drain()
     assert(observer.comments == ["first", "second"], "No local send or replay required")
+    barrages.state.value.messageList = [Barrage("first"), Barrage("third"), Barrage("second"), Barrage("third")]
+    drain()
+    barrages.state.value.messageList = [Barrage("second")]
+    drain()
+    barrages.state.value.messageList.append(Barrage("first"))
+    drain()
+    assert(observer.comments == ["first", "second", "third", "first"], "Reload and append must use the latest source identities")
     assert(AtomicPlayer.operations.suffix(3) == ["join current", "play livekit://liveid=current", "volume 100"])
     event("other", failure)
     event("current", failure)
@@ -334,7 +361,7 @@ MainActor.assumeIsolated {
     barrages.state.value.messageList.append(Barrage("late"))
     client.releaseAudienceView(view: view, callback: ReleaseCallback())
     drain()
-    assert(observer.comments == ["first", "second"])
+    assert(observer.comments == ["first", "second", "third", "first"])
     assert(observer.events == ["joined", "ready", "error -43"], "Queued error escaped release")
 
     let rejected = LegacyObserver()
