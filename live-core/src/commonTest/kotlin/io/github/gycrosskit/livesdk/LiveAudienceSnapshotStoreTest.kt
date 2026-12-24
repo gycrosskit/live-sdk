@@ -33,6 +33,23 @@ class LiveAudienceSnapshotStoreTest {
     }
 
     @Test
+    fun `repeated history keeps the fast path but a missing key still resets the prefix`() {
+        val store = LiveAudienceSnapshotStore("room")
+        val (a, b, c, d) = (1L..4L).map { message(sequence = it) }
+        var reads = 0
+        fun push(items: List<LiveAudienceMessageSnapshot>) = store.appendBarrageSnapshot(
+            items, { item, _ -> reads++; item.identityKey }, { it },
+        )
+        assertEquals(2, push(listOf(a, b)))
+        reads = 0
+        assertEquals(1, push(listOf(a, a, b, c)))
+        assertEquals(4, reads)
+        assertEquals(1, push(listOf(c, a, d)))
+        assertEquals(0, push(listOf(c, a, d)))
+        assertEquals(listOf(a, b, c, d), store.snapshot().messages)
+    }
+
+    @Test
     fun `two renderers observe the same native snapshot flow`() = runTest {
         val store = LiveAudienceSnapshotStore("live-1")
         val first = mutableListOf<LiveAudienceContentSnapshot>()

@@ -50,6 +50,70 @@ class AtomicAudienceSessionTest {
     }
 
     @Test
+    fun `failed join preparation leaves once and holds the gate until receipt`() {
+        val gate = ImmediateGate()
+        val events = RecordingEvents()
+        var leaves = 0
+        lateinit var finish: (Boolean, Int, String) -> Unit
+        val current = session(gate, events) { leaves++; finish = it }
+
+        current.joined { error("binding failed") }
+        current.joined()
+        current.joinFailed(7, "late")
+        current.release()
+        assertEquals(false, current.isJoined)
+        assertEquals(0, events.joinSucceeded)
+        assertEquals(1, events.joinFailed)
+        assertEquals(1, leaves)
+        assertEquals(0, gate.releaseCount)
+        finish(true, 0, "")
+        finish(true, 0, "")
+        current.joined()
+        assertEquals(1, leaves)
+        assertEquals(1, gate.releaseCount)
+    }
+
+    @Test
+    fun `synchronous exit during preparation suppresses success even if preparation then throws`() {
+        for (throws in listOf(false, true)) {
+            val gate = ImmediateGate()
+            val events = RecordingEvents()
+            val current = session(gate, events) { it(true, 0, "") }
+            current.joined {
+                current.release()
+                if (throws) error("already released")
+            }
+            assertEquals(0, events.joinSucceeded)
+            assertEquals(0, events.joinFailed)
+            assertEquals(1, gate.releaseCount)
+        }
+    }
+
+    @Test
+    fun `throwing success listener cannot repeat join or undo synchronous release`() {
+        for (releaseInside in listOf(false, true)) {
+            val gate = ImmediateGate()
+            val record = RecordingEvents()
+            lateinit var current: AtomicAudienceSession
+            val events = object : AtomicAudienceSessionEvents by record {
+                override fun onJoinSucceeded() {
+                    record.onJoinSucceeded()
+                    if (releaseInside) current.release()
+                    error("host success failed")
+                }
+            }
+            current = session(gate, events) { it(true, 0, "") }
+            current.joined()
+            current.joined()
+            assertEquals(!releaseInside, current.isJoined)
+            assertEquals(1, record.joinSucceeded)
+            assertEquals(0, record.joinFailed)
+            current.release()
+            assertEquals(1, gate.releaseCount)
+        }
+    }
+
+    @Test
     fun `terminal notification failure still waits for the original leave receipt`() = runTest {
         for (terminal in listOf("joinFailed", "unavailable", "ended", "timeout")) {
             val gate = ImmediateGate()

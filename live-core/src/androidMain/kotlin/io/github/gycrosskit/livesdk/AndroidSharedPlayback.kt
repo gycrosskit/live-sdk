@@ -24,6 +24,25 @@ internal class AndroidPlaybackProbe(private val slow: () -> Unit) {
         main.postDelayed(warning, 10_000L)
     }
 
+    var failed = false
+        private set
+
+    /** 只有探测仍活跃时才原地重试，不能把旧播放器的停播任务排到下一场会话。 */
+    fun stopPlayer(stop: () -> Unit): Boolean {
+        cleanupAudienceResource("停止 AtomicPlayer") {
+            stop()
+            return true
+        }
+        if (owner == null) return false
+        cleanupAudienceResource("重试停止 AtomicPlayer") {
+            stop()
+            return true
+        }
+        failed = true
+        finish()
+        return false
+    }
+
     fun finish() {
         if (owner == null) return
         owner = null
@@ -98,14 +117,14 @@ internal class AndroidSharedPlayback(
 
     private fun available(users: MutableSet<String>, id: String, enabled: Boolean) {
         AtomicMainThread.post {
-            if (closed || selected == LivePlaybackMode.ATOMIC_PLAYER || (owner.isNotEmpty() && id != owner)) return@post
+            if (closed || probe.failed || selected == LivePlaybackMode.ATOMIC_PLAYER || (owner.isNotEmpty() && id != owner)) return@post
             if (enabled) users.add(id) else users.remove(id)
             updateStreams()
         }
     }
 
     private fun updateStreams() {
-        if (closed || selected == LivePlaybackMode.ATOMIC_PLAYER || owner.isBlank()) return
+        if (closed || probe.failed || selected == LivePlaybackMode.ATOMIC_PLAYER || owner.isBlank()) return
         if (owner !in videos) {
             stopVideo()
         } else if (binding == 0 && video.isAttachedToWindow && video.width > 0 && video.height > 0) {
@@ -143,8 +162,8 @@ internal class AndroidSharedPlayback(
                 selectAtomic()
                 return@post
             }
-            probe.finish()
             if (!stopPlayer() || closed) return@post
+            probe.finish()
             selected = LivePlaybackMode.TRTC
             updateStreams()
             AtomicAudienceRuntimeRegistry.info("AUTO 已选择 TRTC 主播主流")
@@ -152,7 +171,7 @@ internal class AndroidSharedPlayback(
     }
 
     private fun selectAtomic() {
-        if (closed || selected != LivePlaybackMode.AUTO) return
+        if (closed || probe.failed || selected != LivePlaybackMode.AUTO) return
         selected = LivePlaybackMode.ATOMIC_PLAYER
         probe.finish()
         videos.clear()
@@ -172,19 +191,17 @@ internal class AndroidSharedPlayback(
         stopObserving?.let { stop ->
             cleanupAudienceResource("取消播放器事件") { stop() }
             cleanupAudienceResource("静音 AtomicPlayer") { AndroidAtomicPlayback.player.setVolume(0) }
-            cleanupAudienceResource("停止 AtomicPlayer") {
-                AndroidAtomicPlayback.player.stopPlay()
-                stopObserving = null
-            }
+            if (probe.stopPlayer { AndroidAtomicPlayback.player.stopPlay() }) stopObserving = null
         }
         if (rendererAttached) cleanupAudienceResource("解绑 AtomicPlayer") {
             AndroidAtomicPlayback.renderer.detach(container, attachment)
             rendererAttached = false
         }
-        // 停播失败时保留退出重试机会，绝不能再开启另一条音轨。
+        // 保留 close 的最后清理机会。停播未确认时不能开启第二条音轨，也不继续拉取探测流。
         if (stopObserving != null && !closed) {
-            probe.finish()
-            onPlayerError(-1)
+            cleanupAudienceResource("停止 TRTC 探测视频") { stopVideo() }
+            cleanupAudienceResource("播放错误通知") { onPlayerError(-1) }
+            return false
         }
         return stopObserving == null
     }
