@@ -42,6 +42,41 @@ class AndroidAtomicPlayerEventsTest {
     }
 
     @Test
+    fun playerStopRetriesOnlyWithinCurrentProbeAndDoesNotSelectWithoutEvidence() {
+        val probe = AndroidPlaybackProbe { received += "slow" }
+        probe.start("owner")
+        var attempts = 0
+        assertEquals(true, probe.stopPlayer {
+            if (++attempts == 1) error("transient")
+        })
+        assertEquals(2, attempts)
+        // 播放器错误也能触发停播；没有 TRTC 首帧时必须保留探测。
+        assertEquals("owner", probe.owner)
+        assertEquals(false, probe.failed)
+        probe.finish()
+        shadowOf(Looper.getMainLooper()).idleFor(20, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(2, attempts)
+        assertEquals(emptyList(), received)
+    }
+
+    @Test
+    fun repeatedStopFailureEndsProbeAndCloseDoesNotScheduleFurtherRetries() {
+        val probe = AndroidPlaybackProbe { received += "slow" }
+        probe.start("owner")
+        var attempts = 0
+        val stop = { attempts++; error("stop failed") }
+        if (probe.stopPlayer(stop)) received += "TRTC audio"
+        assertEquals(true, probe.failed)
+        assertNull(probe.owner)
+        assertEquals(2, attempts)
+        probe.finish()
+        assertEquals(false, probe.stopPlayer(stop))
+        shadowOf(Looper.getMainLooper()).idleFor(20, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(3, attempts)
+        assertEquals(emptyList(), received)
+    }
+
+    @Test
     fun queuedPreviewTerminalCannotEndSameRoomAfterEnteringFullPlayback() {
         val stopPreview = events.observe("a") { received += "preview" }
         events.dispatch("a", """{"type":"onLiveEnded"}""")

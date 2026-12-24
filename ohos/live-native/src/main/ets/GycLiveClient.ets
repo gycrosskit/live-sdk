@@ -178,6 +178,7 @@ export class GycLiveClient {
       GycLiveClient.clearPreparedIdentity();
       GycLiveClient.changed();
       await GycLiveClient.owner?.close();
+      TrtcAudience.checkAvailable();
       if (revision !== GycLiveClient.accountRevision) throw new Error('Login superseded');
       // 观看和 PiP 清理期间其他 SDK 也可能换号；旧的 ownsActual 不能授权注销新的外部身份。
       if (GycLiveClient.currentUserId() !== actual || LoginStore.shared().sdkAppID !== app) {
@@ -224,6 +225,7 @@ export class GycLiveClient {
     GycLiveClient.changed();
     await GycLiveClient.serial(async () => {
       await GycLiveClient.owner?.close();
+      TrtcAudience.checkAvailable();
       if (GycLiveClient.ownsLogin && GycLiveClient.currentUserId() === GycLiveClient.ownedUser && LoginStore.shared().sdkAppID === GycLiveClient.ownedApp) {
         await LoginStore.shared().logout();
       }
@@ -242,6 +244,7 @@ export class GycLiveClient {
       }
       if (!GycLiveClient.isReady()) throw new Error('Live identity is not ready');
       if (session.closed) throw new Error('Session released');
+      TrtcAudience.checkAvailable();
       GycLiveClient.owner = session;
       // 公共会话先交付原始 join 终态，再通过 sdkLeave 结算清理；清理错误不能覆盖进房错误。
       await session.open(GycLiveClient.preparedApp, GycLiveClient.preparedSig);
@@ -352,6 +355,7 @@ export class NativeLiveSession {
   private liveEvents: LiveListListener | null = null;
   private playerStopped: boolean = false;
   private selecting: boolean = false;
+  private routeFailed: boolean = false;
   private pendingPlayerError: LiveNativeEvent | null = null;
   readonly audienceRenderer: AudienceRenderController | null;
   closed: boolean = false;
@@ -408,7 +412,7 @@ export class NativeLiveSession {
     this.routeChanged = routeChanged;
     this.route = preview ? LivePlaybackMode.ATOMIC_PLAYER : mode;
     this.trtc = this.route === LivePlaybackMode.ATOMIC_PLAYER ? null : new TrtcAudience(
-      () => this.valid() && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
+      () => this.valid() && !this.routeFailed && this.route !== LivePlaybackMode.ATOMIC_PLAYER,
       () => this.selectRoute(true), () => this.outputBound('OHOS_TRTC'), (code, exited) => {
         if (this.route === LivePlaybackMode.TRTC) this.playbackError(code);
         // 普通错误之后仍可能出帧，只有被动退房才结束探测。
@@ -452,7 +456,7 @@ export class NativeLiveSession {
     const message = typeof event.message === 'string' ? event.message : '';
     if (event.type === 'onLiveEnded') this.onChannelEnded('ended');
     else if (event.type === 'onKickedOut') this.onChannelEnded('kickedOut', message);
-    else if (event.type === 'onPlayerError' && !this.selecting && this.route !== LivePlaybackMode.TRTC) {
+    else if (event.type === 'onPlayerError' && !this.routeFailed && !this.selecting && this.route !== LivePlaybackMode.TRTC) {
       const error: LiveNativeEvent = { type: 'playbackError', state: 'FAILED',
         code: typeof event.code === 'number' ? event.code : -1, message: message };
       // 探测时播放器可能先报错，TRTC 进房失败或探测中异常退房时再补发。
@@ -546,7 +550,7 @@ export class NativeLiveSession {
     // 完整观看等 common 确认 joined 后由 sdkObserve 启用，避免初始状态被提前丢弃。
     this.timer = setInterval(() => {
       // 复用状态时钟。慢探测仅告警，迟到的房主发布或播放器信号仍可选路。
-      if (this.route === LivePlaybackMode.AUTO && !this.selecting && this.probeTicks < 40 &&
+      if (this.route === LivePlaybackMode.AUTO && !this.routeFailed && !this.selecting && this.probeTicks < 40 &&
         ++this.probeTicks === 40 && this.valid()) {
         hilog.warn(0x30, 'GycLiveSdk', 'AUTO 等待媒体信号已达 10 秒');
       }
@@ -571,16 +575,15 @@ export class NativeLiveSession {
 
   private selectRoute(trtcReady: boolean, fallbackError: LiveNativeEvent | null = null): void {
     if (this.route !== LivePlaybackMode.AUTO || !this.valid() || !this.joined ||
-      !this.trtc || this.selecting) return;
+      !this.trtc || this.routeFailed || this.selecting) return;
     this.selecting = true;
     this.pendingPlayerError = null;
     try {
       if (!trtcReady) {
         this.route = LivePlaybackMode.ATOMIC_PLAYER;
-        // 即使视图切换失败也必须结束探测房间，最终离房继续等待同一退出回执。
-        try { this.routeChanged(this.route); } finally {
-          try { this.trtc.stopVideo(); } finally { this.trtc.exit().catch(() => {}); }
-        }
+        this.routeChanged(this.route);
+        this.trtc.stopVideo();
+        this.trtc.exit().catch(() => {});
       } else {
         this.stopPlayer();
         if (!this.valid()) return;
@@ -591,20 +594,23 @@ export class NativeLiveSession {
       }
     } catch (_) {
       // 未确认停播时绝不能解静音。失败留给当前会话处理，不重试切路。
+      this.routeFailed = true;
+      try { this.trtc.detach(); } catch (_) {}
+      this.trtc.exit().catch(() => {});
       this.playbackError(-1);
       return;
     } finally {
+      this.selecting = false;
       try { this.removePlayerState(); } catch (_) {
         // 选路已经结束，清理时重试；晚到的引擎统计不能再次触发切换。
         hilog.warn(0x30, 'GycLiveSdk', '取消播放状态订阅失败');
       }
     }
-    this.selecting = false;
     if (fallbackError) this.event(fallbackError);
   }
 
   canUsePictureInPicture(): boolean {
-    if (!this.valid()) return false;
+    if (!this.valid() || this.routeFailed) return false;
     if (this.route === LivePlaybackMode.TRTC) return this.trtc?.canUsePictureInPicture() === true;
     return this.route === LivePlaybackMode.ATOMIC_PLAYER && this.audienceRenderer?.canUsePictureInPicture() === true;
   }

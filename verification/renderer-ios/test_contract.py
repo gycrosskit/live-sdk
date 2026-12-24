@@ -103,7 +103,7 @@ class RendererContractTest(unittest.TestCase):
                 verify_lock(invalid)
 
     def test_default_core_lock_keeps_sdk_without_renderer(self):
-        valid = "PODS:\n  - GycLiveNative/Core (2.1.3)\n  - AtomicXCore (5.4.1)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7834)\n  - TXLiteAVSDK_Professional (13.6.21648)\n"
+        valid = "PODS:\n  - GycLiveNative/Core (2.1.4)\n  - AtomicXCore (5.4.1)\n  - TXIMSDK_Plus_iOS_XCFramework (9.1.7834)\n  - TXLiteAVSDK_Professional (13.6.21648)\n"
         verify_core_lock(valid)
         for invalid in (valid.replace("/Core", "/Renderer"), valid + "  - OpenKuiklyIOSRender (2.29.1)\n",
                         valid.replace("9.1.7834", "9.1.0"), valid.replace("5.4.1", "5.3.6"),
@@ -219,8 +219,8 @@ raise 'Invalid deployment normalization' unless configs.map { |c| c.build_settin
             installed = lock.parent / "Pods/Local Podspecs/AtomicXCore.podspec.json"
             installed.parent.mkdir(parents=True)
             installed.write_bytes((ROOT / "ios/AtomicXCore.podspec.json").read_bytes())
-            lock.write_text("  AtomicXCore:\n    :podspec: https://raw.githubusercontent.com/gycrosskit/live-sdk/native-2.1.3/ios/AtomicXCore.podspec.json\n")
-            verify_atomic_source(lock, "native-2.1.3")
+            lock.write_text("  AtomicXCore:\n    :podspec: https://raw.githubusercontent.com/gycrosskit/live-sdk/native-2.1.4/ios/AtomicXCore.podspec.json\n")
+            verify_atomic_source(lock, "native-2.1.4")
             with self.assertRaisesRegex(AssertionError, "Native tag"):
                 verify_atomic_source(lock, "native-2.0.1")
             installed.write_text("{}")

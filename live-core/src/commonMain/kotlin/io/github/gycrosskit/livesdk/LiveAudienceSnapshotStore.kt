@@ -94,7 +94,11 @@ internal class LiveAudienceSnapshotStore(
         for (item in incoming) {
             val key = identity(item, expected) ?: continue
             if (expected != null) {
-                if (expected != key) return reconcileBarrages(incoming, identity, convert)
+                // SDK 的累计列表可能重复投递旧项。跳过已知项后仍须匹配完整前缀，否则回退重建。
+                if (expected != key) {
+                    if (key in barrageKeys) continue
+                    return reconcileBarrages(incoming, identity, convert)
+                }
                 expected = if (previous.hasNext()) previous.next() else null
                 continue
             }
