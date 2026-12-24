@@ -1,6 +1,6 @@
 # 鸿蒙直播观看接入
 
-`@gycrosskit/live-native@2.1.2` 配套 Maven `live-core` / `live-kuikly` 的 `2.1.1`。已接入 2.1.1 的宿主只需更新 HAR。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
+`@gycrosskit/live-native@2.1.3` 配套 Maven `live-core` / `live-kuikly` 的 `2.1.3`，请同步升级。三种播放方式从 2.1.0 起提供，2.1.1 增加 TRTC 观众直连和首次人数补查。版本配套见[仓库 README](https://github.com/gycrosskit/live-sdk/blob/main/README.md)。
 
 原生层只处理腾讯 SDK、ArkUI 视频节点和事件转换。`LiveBridgeAudienceSession` 复用 `AtomicAudienceSession`、`AtomicAudienceSessionCoordinator`、`LiveAudienceSnapshotStore`、`LiveLikeBatcher`；预览复用 `AtomicLivePreviewController`。Renderer 与 SDK UI 主线程之间异步传输，禁止阻塞互等。原生 Promise 队列额外保证即使公共会话超时，未结束的 SDK join/leave 也不会被下一场 SDK 操作越过。
 
@@ -9,7 +9,7 @@
 发布后安装配套版本。
 
 ```bash
-ohpm install @gycrosskit/live-native@2.1.2
+ohpm install @gycrosskit/live-native@2.1.3
 ```
 
 

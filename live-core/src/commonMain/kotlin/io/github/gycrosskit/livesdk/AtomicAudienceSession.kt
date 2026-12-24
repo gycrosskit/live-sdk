@@ -8,6 +8,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** 释放单项失败不能跳过后续退房；日志出口也由宿主提供，不能让它打断清理。 */
+internal inline fun cleanupAudienceResource(action: String, cleanup: () -> Unit) {
+    try {
+        cleanup()
+    } catch (error: Exception) {
+        AtomicAudienceRuntimeRegistry.warning("直播会话操作失败，action=$action, type=${error::class.simpleName}")
+    }
+}
+
 internal data class AtomicAudienceSessionMessages(
     val queueTimeout: String,
     val joinTimeout: String,
@@ -87,10 +96,12 @@ internal class AtomicAudienceSession(
         )
         if (!releaseRequested && !terminalEventDelivered) {
             terminalEventDelivered = true
-            if (LiveJoinFailure.isEndedLive(code)) {
-                events.onLiveUnavailable(message)
-            } else {
-                events.onJoinFailed(code, message)
+            cleanupAudienceResource("进房失败通知") {
+                if (LiveJoinFailure.isEndedLive(code)) {
+                    events.onLiveUnavailable(message)
+                } else {
+                    events.onJoinFailed(code, message)
+                }
             }
         }
         // join 已经交给 SDK，即使失败也先执行幂等 leave/清理原生 View，再放行下一场会话。
@@ -104,10 +115,10 @@ internal class AtomicAudienceSession(
         state = State.ENDED
         if (wasJoined) {
             AtomicAudienceRuntimeRegistry.info("观看中的 AtomicX 直播已结束，liveId=$liveId")
-            events.onLiveEnded()
+            cleanupAudienceResource("关播通知") { events.onLiveEnded() }
         } else {
             AtomicAudienceRuntimeRegistry.info("AtomicX 直播进房前已结束，liveId=$liveId")
-            events.onLiveUnavailable(message)
+            cleanupAudienceResource("直播不可用通知") { events.onLiveUnavailable(message) }
         }
         if (joinCompleted) startLeave()
     }
@@ -119,7 +130,7 @@ internal class AtomicAudienceSession(
         AtomicAudienceRuntimeRegistry.warning(
             "AtomicX 直播不可用，liveId=$liveId, message=$message",
         )
-        events.onLiveUnavailable(message)
+        cleanupAudienceResource("直播不可用通知") { events.onLiveUnavailable(message) }
         if (joinCompleted) startLeave()
     }
 
@@ -143,7 +154,7 @@ internal class AtomicAudienceSession(
         state = State.JOINING
         AtomicLivePreviewRuntime.stopActivePreview()
         AtomicAudienceRuntimeRegistry.info("开始进入 AtomicX 直播间，liveId=$liveId")
-        events.onJoinStarted()
+        cleanupAudienceResource("进房开始通知") { events.onJoinStarted() }
         joinTimeoutJob = scope.launch {
             delay(ATOMIC_JOIN_TIMEOUT_MILLIS)
             joinTimedOut()
@@ -158,7 +169,9 @@ internal class AtomicAudienceSession(
             state = State.ENDED
             if (!releaseRequested && !terminalEventDelivered) {
                 terminalEventDelivered = true
-                events.onJoinFailed(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
+                cleanupAudienceResource("进房调用失败通知") {
+                    events.onJoinFailed(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
+                }
             }
             startLeave()
         }
@@ -205,7 +218,9 @@ internal class AtomicAudienceSession(
         terminalEventDelivered = true
         // 失败回调可同步触发 release。排队期间未进房，通知返回后才归还令牌。
         state = State.ENDED
-        events.onJoinFailed(ERROR_ATOMIC_SESSION_QUEUE_TIMEOUT, messages.queueTimeout)
+        cleanupAudienceResource("排队超时通知") {
+            events.onJoinFailed(ERROR_ATOMIC_SESSION_QUEUE_TIMEOUT, messages.queueTimeout)
+        }
         releaseToken()
     }
 
@@ -217,7 +232,9 @@ internal class AtomicAudienceSession(
         state = State.ENDED
         if (!releaseRequested && !terminalEventDelivered) {
             terminalEventDelivered = true
-            events.onJoinFailed(ERROR_ATOMIC_JOIN_TIMEOUT, messages.joinTimeout)
+            cleanupAudienceResource("进房超时通知") {
+                events.onJoinFailed(ERROR_ATOMIC_JOIN_TIMEOUT, messages.joinTimeout)
+            }
         }
         // 旧 SDK 的 join 回执也会先更新共享房间。仍由旧回执开始离房，避免它在离房结算后写入新会话。
         if (!awaitStoreCallbackAfterTimeout) {
@@ -232,8 +249,11 @@ internal class AtomicAudienceSession(
         cancelJoinTimeout()
         leaveTimeoutJob?.cancel()
         leaveTimeoutJob = null
-        gate.release(token)
-        scope.cancel()
+        try {
+            gate.release(token)
+        } finally {
+            scope.cancel()
+        }
     }
 
     private fun cancelJoinTimeout() {

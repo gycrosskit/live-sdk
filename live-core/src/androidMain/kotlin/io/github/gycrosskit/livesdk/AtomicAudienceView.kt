@@ -436,6 +436,7 @@ class AtomicAudienceView(
     internal fun setAudienceListRequest(requestId: Long?) {
         onDemandAudienceList.value = true
         audienceListRequest = requestId
+        if (requestId == null) snapshotStore.audienceListResults.value = null
         requestAudienceListIfNeeded()
     }
 
@@ -551,27 +552,27 @@ class AtomicAudienceView(
     private fun releaseRoomResources() {
         if (interactionStoresReleased) return
         interactionStoresReleased = true
-        stopObservingPlayer?.invoke()
+        cleanupAudienceResource("取消播放器订阅") { stopObservingPlayer?.invoke() }
         stopObservingPlayer = null
         if (playbackMode == LivePlaybackMode.ATOMIC_PLAYER) {
-            AndroidAtomicPlayback.renderer.detach(container, renderAttachment)
+            cleanupAudienceResource("解绑播放器") { AndroidAtomicPlayback.renderer.detach(container, renderAttachment) }
         }
         sharedPlayback?.let {
-            liveListStore.removeLiveListListener(roomEvents)
-            it.close()
+            cleanupAudienceResource("移除房间监听") { liveListStore.removeLiveListListener(roomEvents) }
+            cleanupAudienceResource("关闭共享播放") { it.close() }
             sharedPlayback = null
         }
-        scope.cancel()
-        audienceStore?.removeLiveAudienceListener(liveAudienceListener)
+        cleanupAudienceResource("取消观看协程") { scope.cancel() }
+        cleanupAudienceResource("移除观众监听") { audienceStore?.removeLiveAudienceListener(liveAudienceListener) }
         audienceStore = null
         barrageStore = null
         snapshotStore.updateInteractionReady(false)
-        likeController.release()
-        roomInfoController.release()
+        cleanupAudienceResource("释放点赞") { likeController.release() }
+        cleanupAudienceResource("释放房间信息") { roomInfoController.release() }
     }
 
     private fun appendNewBarrages(incoming: List<Barrage>) {
-        snapshotStore.appendBarrageSnapshot(incoming.mapNotNull(Barrage::toAudienceMessageSnapshot))
+        snapshotStore.appendBarrageSnapshot(incoming, Barrage::audienceIdentity, Barrage::toAudienceMessageSnapshot)
     }
 
     /**
@@ -615,8 +616,18 @@ internal fun localBarrageTip(liveId: String) = Barrage(
     businessID = LOCAL_BARRAGE_INIT,
 )
 
-internal fun Barrage.toAudienceMessageSnapshot(): LiveAudienceMessageSnapshot? {
+internal fun Barrage.audienceIdentity(previous: LiveAudienceMessageIdentity?): LiveAudienceMessageIdentity? {
     if (messageType == BarrageType.CUSTOM && businessID == LOCAL_BARRAGE_INIT && data.isEmpty()) return null
+    // 复用旧前缀的身份对象，避免在主线程为每条历史消息重新分配快照和去重键。
+    if (previous != null && previous.sequence == sequence && previous.senderId == sender.userID &&
+        previous.timestampSeconds == timestampInSecond.toDouble() && previous.content == textContent &&
+        previous.businessId == businessID && previous.data == data) return previous
+    return LiveAudienceMessageIdentity(
+        sender.userID, sequence, timestampInSecond.toDouble(), textContent, businessID, data, LiveAudienceMessageKind.TEXT,
+    )
+}
+
+internal fun Barrage.toAudienceMessageSnapshot(): LiveAudienceMessageSnapshot {
     return LiveAudienceMessageSnapshot(
         sequence = sequence,
         timestampSeconds = timestampInSecond.toDouble(),

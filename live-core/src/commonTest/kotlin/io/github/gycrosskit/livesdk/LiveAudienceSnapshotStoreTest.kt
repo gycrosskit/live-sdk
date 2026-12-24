@@ -15,6 +15,24 @@ import kotlinx.coroutines.yield
 
 class LiveAudienceSnapshotStoreTest {
     @Test
+    fun `cumulative updates only convert additions even across reloads`() {
+        val store = LiveAudienceSnapshotStore("room")
+        var conversions = 0
+        fun push(list: List<LiveAudienceMessageSnapshot>) =
+            store.appendBarrageSnapshot(list, { item, _ -> item.identityKey }) { conversions++; it }
+        val items = (1L..201L).map { message(sequence = it) }
+        for (count in 1..200) assertEquals(1, push(items.take(count)))
+        assertEquals(200, conversions)
+        val replacement = items[10].copy(content = "edited")
+        val changed = items.toMutableList().apply { set(10, replacement) }
+        assertEquals(2, push(changed))
+        assertEquals(0, push(changed.reversed()))
+        assertEquals(0, push(changed.drop(10)))
+        assertEquals(1, push(listOf(items.first(), items.first())))
+        assertEquals(203, conversions)
+    }
+
+    @Test
     fun `two renderers observe the same native snapshot flow`() = runTest {
         val store = LiveAudienceSnapshotStore("live-1")
         val first = mutableListOf<LiveAudienceContentSnapshot>()
@@ -193,3 +211,6 @@ class LiveAudienceSnapshotStoreTest {
         data = data,
     )
 }
+
+private fun LiveAudienceSnapshotStore.appendBarrageSnapshot(items: List<LiveAudienceMessageSnapshot>) =
+    appendBarrageSnapshot(items, { item, _ -> item.identityKey }) { it }

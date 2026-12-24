@@ -13,6 +13,85 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class AtomicAudienceSessionTest {
     @Test
+    fun `host log and start notification failures cannot strand the active gate`() {
+        val gate = ImmediateGate()
+        var logs = 0
+        val runtime = object : AtomicAudienceRuntime {
+            override fun log(level: AtomicAudienceLogLevel, message: String, error: Throwable?) {
+                logs++
+                throw IllegalStateException("log unavailable")
+            }
+            override fun showMessage(message: String) = Unit
+        }
+        var starts = 0
+        val events = object : AtomicAudienceSessionEvents by RecordingEvents() {
+            override fun onJoinStarted() {
+                runtime.logSafely(AtomicAudienceLogLevel.INFO, "start", null)
+                starts++
+                error("host start failed")
+            }
+        }
+        var joined = false
+        val current = AtomicAudienceSession(
+            liveId = "live",
+            messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+            events = events,
+            join = { joined = true },
+            leave = { it(true, 0, "") },
+            gate = gate,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+        )
+        assertEquals(1, logs)
+        assertEquals(1, starts)
+        assertEquals(true, joined)
+        current.joined()
+        current.release()
+        assertEquals(1, gate.releaseCount)
+    }
+
+    @Test
+    fun `terminal notification failure still waits for the original leave receipt`() = runTest {
+        for (terminal in listOf("joinFailed", "unavailable", "ended", "timeout")) {
+            val gate = ImmediateGate()
+            val events = object : AtomicAudienceSessionEvents by RecordingEvents() {
+                override fun onJoinFailed(code: Int, message: String) = error("host failure")
+                override fun onLiveUnavailable(message: String) = error("host failure")
+                override fun onLiveEnded() = error("host failure")
+            }
+            var leaves = 0
+            lateinit var finish: (Boolean, Int, String) -> Unit
+            val current = AtomicAudienceSession(
+                liveId = "live",
+                messages = AtomicAudienceSessionMessages("queue", "join", "invoke"),
+                events = events,
+                join = {},
+                leave = { leaves++; finish = it },
+                gate = gate,
+                scope = CoroutineScope(coroutineContext + SupervisorJob()),
+                awaitStoreCallbackAfterTimeout = true,
+            )
+            when (terminal) {
+                "joinFailed" -> current.joinFailed(7, "failed")
+                "unavailable" -> current.liveUnavailable("ended")
+                "ended" -> { current.joined(); current.liveEnded() }
+                "timeout" -> { advanceTimeBy(ATOMIC_JOIN_TIMEOUT_MILLIS); runCurrent() }
+            }
+            if (terminal == "unavailable" || terminal == "timeout") {
+                assertEquals(0, leaves)
+                current.joined { error("late join cannot reactivate the host") }
+            }
+            current.release()
+            advanceTimeBy(ATOMIC_LEAVE_TIMEOUT_MILLIS)
+            runCurrent()
+            assertEquals(1, leaves)
+            assertEquals(0, gate.releaseCount)
+            finish(true, 0, "")
+            finish(true, 0, "")
+            assertEquals(1, gate.releaseCount)
+        }
+    }
+
+    @Test
     fun `a throwing join cannot repeat a synchronous failure and leave`() {
         val gate = ImmediateGate()
         val events = RecordingEvents()

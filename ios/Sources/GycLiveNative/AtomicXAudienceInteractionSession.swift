@@ -42,6 +42,7 @@ final class AtomicXAudienceInteractionSession {
     private var audienceListFetchInFlight = false
     private var audienceListFetchPending = false
     /// SDK 发布的是累计列表；只把本次新增项跨 K/N Bridge 发送给 shared。
+    private var barrageOrder: [BarrageIdentity] = []
     private var deliveredBarrageIdentities = Set<BarrageIdentity>()
 
     /// 进房成功后创建当前直播的互动 Store，并开始向观察者转发事件。
@@ -63,15 +64,9 @@ final class AtomicXAudienceInteractionSession {
         .receive(on: RunLoop.main)
         .sink { [weak self] messages in
             guard let self, self.activeLiveID == liveID, self.generation == generation else { return }
-            let textMessages = messages.filter {
-                $0.messageType == .text && !$0.textContent.isEmpty
-            }
-            let currentIdentities = Set(textMessages.map(Self.barrageIdentity))
-            self.deliveredBarrageIdentities.formIntersection(currentIdentities)
-            textMessages.forEach { barrage in
-                guard self.deliveredBarrageIdentities.insert(Self.barrageIdentity(barrage)).inserted else {
-                    return
-                }
+            let additions = self.newComments(messages)
+            for barrage in additions {
+                guard self.activeLiveID == liveID, self.generation == generation else { return }
                 self.observer?.onBarrageReceived(
                     sequence: Int64(barrage.sequence),
                     timestampSeconds: barrage.timestampInSecond,
@@ -204,6 +199,7 @@ final class AtomicXAudienceInteractionSession {
         audienceListCancellable = nil
         audienceListRequestGeneration += 1
         audienceListFetchPending = false
+        if !subscribed { audienceUsers = [] }
         notifyAudienceCountChanged()
         if audienceListSubscribed == true { requestAudienceList() }
     }
@@ -293,8 +289,38 @@ final class AtomicXAudienceInteractionSession {
         audienceStore = nil
         audienceUsers = []
         audienceCount = 0
+        barrageOrder.removeAll()
         deliveredBarrageIdentities.removeAll()
         observer = nil
+    }
+
+    /// SDK 没有给出变更位置。先校验已有前缀，只对新增项做集合写入；重排或缩短时重新核对。
+    private func newComments(_ messages: [Barrage]) -> [Barrage] {
+        var matched = 0
+        var additions: [Barrage] = []
+        for message in messages where message.messageType == .text && !message.textContent.isEmpty {
+            let id = Self.barrageIdentity(message)
+            if matched < barrageOrder.count {
+                if barrageOrder[matched] != id { break }
+            } else {
+                barrageOrder.append(id)
+                if deliveredBarrageIdentities.insert(id).inserted { additions.append(message) }
+            }
+            matched += 1
+        }
+        if matched == barrageOrder.count { return additions }
+
+        var current = Set<BarrageIdentity>()
+        barrageOrder.removeAll(keepingCapacity: true)
+        for message in messages where message.messageType == .text && !message.textContent.isEmpty {
+            let id = Self.barrageIdentity(message)
+            barrageOrder.append(id)
+            if current.insert(id).inserted && !deliveredBarrageIdentities.contains(id) {
+                additions.append(message)
+            }
+        }
+        deliveredBarrageIdentities = current
+        return additions
     }
 
     private static func barrageIdentity(_ barrage: Barrage) -> BarrageIdentity {

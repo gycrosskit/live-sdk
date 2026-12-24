@@ -1,7 +1,10 @@
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common } from '@kit.AbilityKit';
 import { getTRTCShareInstance, TRTCCloud, TRTCCloudCallback, TRTCAppScene, TRTCParams, TRTCRoleType, TRTCRenderParams,
   TRTCVideoFillMode, TRTCVideoStreamType } from '@tencentcloud/liteavsdk_professional';
 
+const ENTER_ERROR_TIMEOUT_MS = 20_000;
+const EXIT_RETRY_MS = 1_000;
 const BIG = TRTCVideoStreamType.TRTCVideoStreamTypeBig;
 
 /** 直连直播间的观众媒体，互动频道由 AtomicPlayer 持有。 */
@@ -15,6 +18,9 @@ export class TrtcAudience {
   private entering: Promise<number> | null = null;
   private finishEnter: ((result: number) => void) | null = null;
   private exiting: Promise<void> | null = null;
+  private enterErrorTimer: number = -1;
+  private abortingEnter: boolean = false;
+  private exitRetried: boolean = false;
   private finishExit: (() => void) | null = null;
   private owner: string = '';
   private videos: Set<string> = new Set();
@@ -35,13 +41,15 @@ export class TrtcAudience {
     this.error = error;
     this.callbacks.onEnterRoom = result => {
       const finish = this.finishEnter;
-      if (!finish) return;
+      if (!finish || this.abortingEnter) return;
+      this.clearEnterErrorTimer();
       this.finishEnter = null;
       this.entered = result > 0;
       finish(result);
       if (this.entered) this.sync();
     };
     this.callbacks.onExitRoom = reason => {
+      this.clearEnterErrorTimer();
       const finish = this.finishExit;
       const wasEntered = this.entered;
       this.entered = false;
@@ -69,13 +77,44 @@ export class TrtcAudience {
       this.sync();
     };
     this.callbacks.onFirstVideoFrame = (id, stream, width, height) => {
-      if (this.entered && this.active() && this.outputId && id === this.owner && stream === BIG && width > 0 && height > 0) videoReady();
+      if (!this.audioEnabled && this.entered && this.active() && this.outputId && id === this.owner && stream === BIG && width > 0 && height > 0) videoReady();
     };
     this.callbacks.onStatistics = stats => {
-      if (this.entered && this.active() && this.outputId && stats.remoteStatisticsArray?.some(item =>
+      if (!this.audioEnabled && this.entered && this.active() && this.outputId && stats.remoteStatisticsArray?.some(item =>
         item.userId === this.owner && item.streamType === BIG && item.frameRate > 0)) videoReady();
     };
-    this.callbacks.onError = code => { if (this.entered && this.active()) this.error(code, false); };
+    this.callbacks.onError = code => {
+      if (this.entered && this.active()) this.error(code, false);
+      // onError 可能先于正常的进房失败回执，不能据此立即释放共享实例。
+      if (!this.finishEnter || this.enterErrorTimer >= 0 || this.abortingEnter || this.exitRetried) return;
+      this.enterErrorTimer = setTimeout(() => this.abortPendingEnter(), ENTER_ERROR_TIMEOUT_MS);
+    };
+  }
+
+  private abortPendingEnter(): void {
+    this.clearEnterErrorTimer();
+    if (!this.finishEnter || !this.cloud) return;
+    // 超时仅请求取消，仍由 onExitRoom 结算。迟到的入房成功不能再启动渲染。
+    this.abortingEnter = true;
+    try {
+      this.cloud.exitRoom();
+    } catch (_) {
+      this.abortingEnter = false;
+      if (!this.finishEnter) return;
+      // 同步异常时允许真实回执先结算，避免重复退出或旧定时器误退下一房。
+      if (!this.exitRetried) {
+        this.exitRetried = true;
+        this.enterErrorTimer = setTimeout(() => this.abortPendingEnter(), EXIT_RETRY_MS);
+        hilog.warn(0x30, 'GycLiveSdk', 'TRTC 取消进房失败，稍后重试一次');
+      } else {
+        hilog.warn(0x30, 'GycLiveSdk', 'TRTC 取消进房重试失败，继续等待 SDK 回执');
+      }
+    }
+  }
+
+  private clearEnterErrorTimer(): void {
+    if (this.enterErrorTimer >= 0) clearTimeout(this.enterErrorTimer);
+    this.enterErrorTimer = -1;
   }
 
   enter(liveId: string, owner: string, sdkAppId: number, userId: string, userSig: string,
@@ -96,7 +135,11 @@ export class TrtcAudience {
     const entering = new Promise<number>(resolve => { this.finishEnter = resolve; });
     this.entering = entering;
     try { this.cloud.enterRoom(params, TRTCAppScene.TRTCAppSceneLIVE); }
-    catch (_) { this.finishEnter?.(-1); this.finishEnter = null; }
+    catch (_) {
+      this.clearEnterErrorTimer();
+      this.finishEnter?.(-1);
+      this.finishEnter = null;
+    }
     return entering;
   }
 

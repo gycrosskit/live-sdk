@@ -1,5 +1,6 @@
 import AtomicXCore
 import Combine
+import Foundation
 import TXLiteAVSDK_Professional
 import UIKit
 
@@ -18,11 +19,45 @@ private final class RemoteVideoView: UIView {
     }
 }
 
+/// 回调线程只读取待探测的房主。选路后直接丢弃统计，避免每次扫描整房并切到 Main。
+final class LivePlaybackProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var target: String?
+    @MainActor private var warning: DispatchWorkItem?
+
+    var owner: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return target
+    }
+
+    @MainActor func start(owner: String, delay: TimeInterval = 10) {
+        lock.lock()
+        target = owner
+        lock.unlock()
+        let work = DispatchWorkItem { [weak self] in
+            guard self?.owner != nil else { return }
+            GycLiveClient.shared.log(.warning, "AUTO 等待媒体信号已达 10 秒")
+        }
+        warning = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    @MainActor func finish() {
+        lock.lock()
+        target = nil
+        lock.unlock()
+        warning?.cancel()
+        warning = nil
+    }
+}
+
 /// joinLive 的共享媒体实例。每次进房独占一份回调和渲染视图，不另进 TRTC 房或播放器频道。
 @MainActor
 final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
     private enum Source { case probing, atomic, trtc, stopped }
 
+    nonisolated private let probe = LivePlaybackProbe()
     private let cloud = TRTCCloud.sharedInstance()
     private weak var container: UIView?
     private let video = RemoteVideoView()
@@ -68,7 +103,10 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
     func start(owner: String) {
         guard self.owner.isEmpty, source != .stopped, let container else { return }
         self.owner = owner
+        videos.formIntersection([owner])
+        audios.formIntersection([owner])
         if source == .probing {
+            probe.start(owner: owner)
             cloud.muteRemoteAudio(owner, mute: true)
             let overlay = AtomicLiveView(viewType: .playView)
             overlay.frame = container.bounds
@@ -111,6 +149,9 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
     private func checkPlayer() {
         guard source == .probing, playerEvents?.isReady == true else { return }
         source = .atomic
+        probe.finish()
+        videos.removeAll()
+        audios.removeAll()
         stopVideo()
         video.removeFromSuperview()
         GycLiveClient.shared.log(.info, "AUTO 已选择 AtomicPlayer")
@@ -121,6 +162,7 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
         checkPlayer()
         guard source == .probing else { return }
         source = .trtc
+        probe.finish()
         stopPlayer()
         updateStreams()
         GycLiveClient.shared.log(.info, "AUTO 已选择 TRTC 主播主流")
@@ -144,6 +186,7 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
     func stop() {
         guard source != .stopped else { return }
         source = .stopped
+        probe.finish()
         roomEvents = nil
         cloud.removeDelegate(self)
         stopPlayer()
@@ -158,7 +201,8 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
 
     nonisolated func onUserVideoAvailable(_ userId: String, available: Bool) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.source == .probing || self.source == .trtc else { return }
+            guard let self, self.source == .probing || self.source == .trtc,
+                  self.owner.isEmpty || self.owner == userId else { return }
             if available { self.videos.insert(userId) } else { self.videos.remove(userId) }
             self.updateStreams()
         }
@@ -166,28 +210,25 @@ final class LiveSharedPlayback: NSObject, TRTCCloudDelegate {
 
     nonisolated func onUserAudioAvailable(_ userId: String, available: Bool) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.source == .probing || self.source == .trtc else { return }
+            guard let self, self.source == .probing || self.source == .trtc,
+                  self.owner.isEmpty || self.owner == userId else { return }
             if available { self.audios.insert(userId) } else { self.audios.remove(userId) }
             self.updateStreams()
         }
     }
 
     nonisolated func onFirstVideoFrame(_ userId: String, streamType: TRTCVideoStreamType, width: Int32, height: Int32) {
-        guard streamType == .big, width > 0, height > 0 else { return }
+        guard streamType == .big, width > 0, height > 0, probe.owner == userId else { return }
         let receivedAt = ProcessInfo.processInfo.systemUptime
         DispatchQueue.main.async { [weak self] in self?.confirmVideo(user: userId, receivedAt: receivedAt) }
     }
 
     nonisolated func onStatistics(_ statistics: TRTCStatistics) {
         let receivedAt = ProcessInfo.processInfo.systemUptime
-        let users = (statistics.remoteStatistics ?? []).compactMap { sample in
-            sample.streamType == .big && sample.frameRate > 0 ? sample.userId : nil
-        }
-        guard !users.isEmpty else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, users.contains(self.owner) else { return }
-            self.confirmVideo(user: self.owner, receivedAt: receivedAt)
-        }
+        guard let owner = probe.owner, statistics.remoteStatistics?.contains(where: {
+            $0.userId == owner && $0.streamType == .big && $0.frameRate > 0
+        }) == true else { return }
+        DispatchQueue.main.async { [weak self] in self?.confirmVideo(user: owner, receivedAt: receivedAt) }
     }
 
     nonisolated func onError(_ errCode: TXLiteAVError, errMsg: String?, extInfo: [AnyHashable: Any]?) {

@@ -24,6 +24,24 @@ class AndroidAtomicPlayerEventsTest {
     private val received = mutableListOf<String>()
 
     @Test
+    fun autoSlowSignalDoesNotSelectARouteAndFinishStopsStatisticsAndWarnings() {
+        val main = shadowOf(Looper.getMainLooper())
+        val probe = AndroidPlaybackProbe { received += "slow" }
+        probe.start("owner")
+        main.idleFor(20, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(listOf("slow"), received)
+        assertEquals("owner", probe.owner)
+        probe.finish()
+        assertNull(probe.owner)
+        val released = AndroidPlaybackProbe { received += "stale" }
+        released.start("other")
+        released.finish()
+        main.idleFor(20, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals(listOf("slow"), received)
+        assertNull(released.owner)
+    }
+
+    @Test
     fun queuedPreviewTerminalCannotEndSameRoomAfterEnteringFullPlayback() {
         val stopPreview = events.observe("a") { received += "preview" }
         events.dispatch("a", """{"type":"onLiveEnded"}""")
