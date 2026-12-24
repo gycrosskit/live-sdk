@@ -311,7 +311,8 @@ final class AtomicXAudienceInteractionSession {
         if matched == barrageOrder.count { return additions }
 
         var current = Set<BarrageIdentity>()
-        barrageOrder.removeAll(keepingCapacity: true)
+        // 列表大幅缩短时释放长直播的峰值容量，普通重排仍复用缓冲区。
+        barrageOrder.removeAll(keepingCapacity: messages.count >= barrageOrder.capacity / 2)
         for message in messages where message.messageType == .text && !message.textContent.isEmpty {
             let id = Self.barrageIdentity(message)
             barrageOrder.append(id)

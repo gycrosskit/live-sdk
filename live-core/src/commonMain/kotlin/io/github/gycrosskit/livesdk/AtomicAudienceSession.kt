@@ -81,13 +81,25 @@ internal class AtomicAudienceSession(
             return
         }
         state = State.JOINED
-        onReady()
+        try {
+            onReady()
+        } catch (error: Exception) {
+            AtomicAudienceRuntimeRegistry.error("AtomicX 进房准备异常，liveId=$liveId", error)
+            if (isJoined) failJoin(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
+            return
+        }
+        // 准备阶段可能同步退出或关播。成功通知已交付后，宿主抛错不能再补发进房失败。
+        if (!isJoined) return
         AtomicAudienceRuntimeRegistry.info("AtomicX 进房成功，liveId=$liveId")
-        events.onJoinSucceeded()
+        if (isJoined) cleanupAudienceResource("进房成功通知") { events.onJoinSucceeded() }
     }
 
     fun joinFailed(code: Int, message: String) {
         if (state == State.RELEASED || state == State.LEAVING || joinCompleted) return
+        failJoin(code, message)
+    }
+
+    private fun failJoin(code: Int, message: String) {
         joinCompleted = true
         cancelJoinTimeout()
         state = State.ENDED
@@ -163,17 +175,8 @@ internal class AtomicAudienceSession(
             join()
         } catch (error: Throwable) {
             AtomicAudienceRuntimeRegistry.error("AtomicX 进房调用异常，liveId=$liveId", error)
-            // 平台可能已经同步回执并完成离房，不能把已结算的会话改回 ENDED。
-            if (state == State.LEAVING || state == State.RELEASED) return
-            joinCompleted = true
-            state = State.ENDED
-            if (!releaseRequested && !terminalEventDelivered) {
-                terminalEventDelivered = true
-                cleanupAudienceResource("进房调用失败通知") {
-                    events.onJoinFailed(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
-                }
-            }
-            startLeave()
+            // 平台可能先同步回执再抛错，已结算的 join 不再改写。
+            joinFailed(ERROR_ATOMIC_JOIN_INVOCATION, messages.joinInvocationFailed)
         }
     }
 
