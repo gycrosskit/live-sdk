@@ -187,15 +187,15 @@ class KuiklyLiveLifecycleTest {
             // 真正 attach 到已 STARTED 的 owner；同步补发事件仍须等完整子树挂载。
             parent.addView(view)
             shadowOf(android.os.Looper.getMainLooper()).idle()
-            val arrivals = ShadowLiveAudienceSession.latest.arrivals
-            arrivals.tryEmit(LiveMemberJoined(1, "before", "未挂接"))
+            val memberEvents = ShadowLiveAudienceSession.latest.memberEvents
+            memberEvents.tryEmit(LiveMemberChanged(1, "before", "未挂接", true))
             idleMain()
             view.setProp("liveEvent", callback)
             assertEquals(listOf("joinSucceeded", "snapshot"), events.map { it["type"] })
             fun snapshots() = events.filter { it["type"] == "snapshot" }.map { it["snapshot"] as Map<*, *> }
-            arrivals.tryEmit(LiveMemberJoined(2, "current", "已挂接"))
+            memberEvents.tryEmit(LiveMemberChanged(2, "current", "已挂接", false))
             idleMain()
-            assertEquals("current", events.single { it["type"] == "memberJoined" }["userId"])
+            assertEquals("current", events.single { it["type"] == "memberChanged" }["userId"])
             val initial = snapshots().single()
             assertEquals(false, initial["loading"])
             assertEquals(true, initial["interactionReady"])
@@ -368,8 +368,8 @@ class ShadowLiveAudienceSession {
         callbacks.onJoinSucceeded()
     }
     @Implementation fun getView(): View = view
-    val arrivals = kotlinx.coroutines.flow.MutableSharedFlow<LiveMemberJoined>(extraBufferCapacity = 1)
-    @Implementation fun getMemberJoined(): kotlinx.coroutines.flow.Flow<LiveMemberJoined> = arrivals
+    val memberEvents = kotlinx.coroutines.flow.MutableSharedFlow<LiveMemberChanged>(extraBufferCapacity = 1)
+    @Implementation fun getMemberChanged(): kotlinx.coroutines.flow.Flow<LiveMemberChanged> = memberEvents
     @Implementation fun getSnapshots(): StateFlow<LiveAudienceContentSnapshot> = state
     @Implementation fun getAudienceListResults(): StateFlow<LiveAudienceListResult?> = MutableStateFlow(null)
     @Implementation fun setAudienceListRequest(requestId: Long?) = Unit

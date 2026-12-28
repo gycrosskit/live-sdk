@@ -7,7 +7,7 @@ import io.github.gycrosskit.livesdk.LivePlaybackMode
 import io.github.gycrosskit.livesdk.LivePlaybackCallbacks
 import io.github.gycrosskit.livesdk.dispatchLivePlaybackEvent
 import io.github.gycrosskit.livesdk.toLiveAudienceSnapshot
-import io.github.gycrosskit.livesdk.toLiveMemberJoined
+import io.github.gycrosskit.livesdk.toLiveMemberChanged
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 @Composable fun LiveApi(room: String, active: Boolean) {
  LiveVideo(room, preview = true, active = active, modifier = Modifier, onEvent = {}, onController = { it?.release() })
@@ -26,5 +26,5 @@ fun ConfiguredLiveVideo(room: String, mode: LivePlaybackMode) {
 fun ConsumeLiveEvent(event: JSONObject) {
     event.dispatchLivePlaybackEvent(LivePlaybackCallbacks())
     event.toLiveAudienceSnapshot()?.messages?.forEach { it.content }
-    event.toLiveMemberJoined()?.userId
+    event.toLiveMemberChanged()?.userId
 }

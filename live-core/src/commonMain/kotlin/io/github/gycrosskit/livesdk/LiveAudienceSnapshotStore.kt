@@ -3,10 +3,10 @@ package io.github.gycrosskit.livesdk
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
 
 /**
- * 三端共用观看状态及进场提示，所有写入在主线程串行执行。
+ * 三端共用观看状态及成员进出事件，所有写入在主线程串行执行。
  *
  * 平台层只把 SDK 回调转换为中立模型；弹幕去重、有界列表、加载、PiP、主播和观众快照的
  * 状态更新规则只在 commonMain 维护一份。
@@ -19,14 +19,15 @@ internal class LiveAudienceSnapshotStore(
     private val messages = ArrayDeque<LiveAudienceMessageSnapshot>()
     private val knownMessageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
     private var barrageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
-    private var joinSequence = 0L
-    private var lastJoinedUserId: String? = null
-    // 无订阅时不重放。跨桥繁忙时只保留最新待发项，null 仅用于撤销该项。
-    private val arrivals = MutableSharedFlow<LiveMemberJoined?>(
-        extraBufferCapacity = 1,
+    private var memberSequence = 0L
+    private var memberEventsClosed = false
+    // 慢桥不能阻塞主线程或挤占评论窗口。只缓存已订阅期间的进出事件。
+    private val memberEvents = MutableSharedFlow<LiveMemberChanged>(
+        extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val memberJoined = arrivals.filterNotNull()
+    // 关播时已排队但还没交给消费者的事件也要丢弃。
+    val memberChanged = memberEvents.filter { !memberEventsClosed }
 
     val snapshots = MutableStateFlow(
         LiveAudienceContentSnapshot.Empty.copy(
@@ -156,19 +157,13 @@ internal class LiveAudienceSnapshotStore(
     fun appendMessage(message: LiveAudienceMessageSnapshot): Boolean =
         appendMessages(listOf(message)) > 0
 
-    fun memberChanged(userId: String, nickname: String, joined: Boolean) {
-        if (joined) {
-            if (arrivals.subscriptionCount.value == 0) return
-            lastJoinedUserId = userId
-            arrivals.tryEmit(LiveMemberJoined(++joinSequence, userId, nickname))
-        } else if (lastJoinedUserId == userId) {
-            clearMemberJoin()
-        }
+    fun emitMemberChanged(userId: String, nickname: String, joined: Boolean) {
+        if (memberEventsClosed || memberEvents.subscriptionCount.value == 0) return
+        memberEvents.tryEmit(LiveMemberChanged(++memberSequence, userId, nickname, joined))
     }
 
-    fun clearMemberJoin() {
-        lastJoinedUserId = null
-        arrivals.tryEmit(null)
+    fun closeMemberEvents() {
+        memberEventsClosed = true
     }
 }
 

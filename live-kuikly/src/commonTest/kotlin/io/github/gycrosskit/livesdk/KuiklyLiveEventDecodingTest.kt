@@ -12,13 +12,19 @@ import kotlin.test.assertTrue
 
 class KuiklyLiveEventDecodingTest {
     @Test
-    fun memberJoinUsesTheSameFieldsOnBothBridges() {
-        val joined = LiveMemberJoined(123, "u", "观众")
-        val event = KuiklyAudienceDelta.Joined(joined)
-        assertEquals("memberJoined", event.fields()["type"])
-        assertEquals(joined, JSONObject(event.json().toString()).toLiveMemberJoined())
-        assertNull(event.json().toLiveAudienceMessages())
-        assertNull(JSONObject("""{"type":"memberJoined","eventId":1}""").toLiveMemberJoined())
+    fun memberChangesRequireAnExplicitDirectionOnBothBridges() {
+        for (joined in listOf(true, false)) {
+            val change = LiveMemberChanged(123, "u", "观众", joined)
+            val event = KuiklyAudienceDelta.MemberChanged(change)
+            assertEquals("memberChanged", event.fields()["type"])
+            assertEquals(joined, event.fields()["joined"])
+            assertEquals(change, JSONObject(event.json().toString()).toLiveMemberChanged())
+            assertNull(event.json().toLiveAudienceMessages())
+        }
+        val invalid = JSONObject("""{"type":"memberChanged","eventId":1,"userId":"u"}""")
+        assertNull(invalid.toLiveMemberChanged())
+        assertNull(invalid.put("joined", "false").toLiveMemberChanged())
+        assertNull(invalid.put("joined", false).put("userId", "").toLiveMemberChanged())
     }
 
     @Test

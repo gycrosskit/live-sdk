@@ -67,8 +67,8 @@ class LivePlaybackCallbackListener(
 interface LiveAudienceCommands {
     /** 同一观看实例的只读状态流；不包含 SDK 对象，不得跨房间复用命令实例。 */
     val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot>
-    /** 节点内实时进场提示。主线程串行收集，慢消费者仅保留最新待发项，重挂不补播。 */
-    val memberJoined: kotlinx.coroutines.flow.Flow<LiveMemberJoined>
+    /** 节点内实时成员进出事件。主线程按序收集，重挂不补播。慢消费者最多缓存 64 条待发事件，溢出丢弃最旧项。 */
+    val memberChanged: kotlinx.coroutines.flow.Flow<LiveMemberChanged>
     /** 当前已确认快照，与 [snapshots] 的最新值一致。 */
     val snapshot: LiveAudienceContentSnapshot
     /**

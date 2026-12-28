@@ -1,5 +1,11 @@
 # 更新记录
 
+## 4.0.0（Maven / iOS Git Pod / OHPM）
+
+- 破坏性变更。用 memberChanged 和 LiveMemberChanged 替换 memberJoined 和 LiveMemberJoined。joined 为 true 表示加入，false 表示离开。三端与宿主同时升级。
+- 仅向当前会话实时交付成员事件，独立于评论窗口。慢消费者最多缓冲 64 条，超限淘汰最旧待发项。不会补发历史进出记录。
+- REST 自定义消息继续使用 onCustomMessage。
+
 ## 3.0.0（Maven / iOS Git Pod / OHPM）
 
 - 移除成员合成评论、成员枚举和评论 kind 字段。观看命令新增 memberJoined 流，Kuikly 同名事件只通知当前节点，不参与历史恢复。

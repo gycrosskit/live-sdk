@@ -128,7 +128,7 @@ open class GycLiveRendererView: UIView, KuiklyRenderViewExportProtocol {
 
     private func emit(_ fields: [String: Any]) {
         if let callback = event { callback(fields) }
-        else if fields["type"] as? String != "memberJoined" {
+        else if fields["type"] as? String != "memberChanged" {
             if pendingEvents.count == 16 { pendingEvents.removeFirst() }
             pendingEvents.append(fields)
         }

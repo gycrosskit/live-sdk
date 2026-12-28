@@ -26,7 +26,7 @@ class IosAudienceCommandOwnershipTest {
         }
     }
 
-    @Test fun onlyJoinedIosViewForwardsRealtimeArrivals() = runTest {
+    @Test fun onlyJoinedIosViewForwardsRealtimeMemberChanges() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val bridge = RecordingAudienceBridge()
         val view = IosAtomicAudienceView(bridge, "A", LivePlaybackCallbackListener { LivePlaybackCallbacks() },
@@ -34,18 +34,22 @@ class IosAudienceCommandOwnershipTest {
         try {
             view.mount(UIView())
             val observer = bridge.observers.getValue("A")
-            val arrivals = mutableListOf<LiveMemberJoined>()
-            backgroundScope.launch { view.memberJoined.toList(arrivals) }
+            val changes = mutableListOf<LiveMemberChanged>()
+            backgroundScope.launch { view.memberChanged.toList(changes) }
             runCurrent()
             observer.onMemberChanged(true, "before", "Before", "", 1.0)
             runCurrent()
             observer.onJoinSucceeded()
             observer.onMemberChanged(true, "viewer", "Viewer", "", 2.0)
+            observer.onMemberChanged(false, "viewer", "Viewer", "", 2.5)
             runCurrent()
             view.release()
             observer.onMemberChanged(true, "late", "Late", "", 3.0)
             runCurrent()
-            assertEquals(listOf(LiveMemberJoined(1, "viewer", "Viewer")), arrivals)
+            assertEquals(
+                listOf(LiveMemberChanged(1, "viewer", "Viewer", true), LiveMemberChanged(2, "viewer", "Viewer", false)),
+                changes,
+            )
             assertTrue(view.snapshot.messages.isEmpty())
         } finally {
             view.release()

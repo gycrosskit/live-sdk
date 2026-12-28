@@ -3,13 +3,14 @@ package io.github.gycrosskit.livesdk
 import com.tencent.kuikly.core.nvi.serialization.json.JSONArray
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 
-/** 进场提示与评论无关，缺少节点内序号或用户标识时忽略。 */
-fun JSONObject.toLiveMemberJoined(): LiveMemberJoined? {
-    if (optString("type") != "memberJoined") return null
+/** 缺失或非法的 joined 不能当作离场。 */
+fun JSONObject.toLiveMemberChanged(): LiveMemberChanged? {
+    if (optString("type") != "memberChanged") return null
     val id = optLong("eventId")
     val userId = opt("userId") as? String ?: return null
     if (id <= 0 || userId.isBlank()) return null
-    return LiveMemberJoined(id, userId, optString("nickname"))
+    val joined = opt("joined") as? Boolean ?: return null
+    return LiveMemberChanged(id, userId, optString("nickname"), joined)
 }
 
 /** 增量状态快照不含评论，完整快照沿用宽松解析。 */
