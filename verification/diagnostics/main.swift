@@ -7,7 +7,7 @@ final class Observer: GycLiveImObserver, GycLiveImConnectionObserver {
     func onLiveImConnection(instanceId: String, generation: Int64, state: String, code: Int32?) {
         events.append((instanceId, generation, state, code))
     }
-    func onRestCustomData(groupId: String, payload: String) {}
+    func onCustomMessage(groupId: String, payload: String) {}
     func onCurrentUserRemoved(groupId: String, operatorUserId: String) {}
     func onGroupDismissed(groupId: String) {}
     func onKickedOffline() { terminal += 1 }

@@ -15,6 +15,33 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class KuiklyAudienceDeltasTest {
+    @Test
+    fun joinsAreLiveOnlyAndFailedDeliveryDoesNotRetryOrRefreshComments() = runTest {
+        val joins = kotlinx.coroutines.flow.MutableSharedFlow<LiveMemberJoined>()
+        val state = MutableStateFlow(LiveAudienceContentSnapshot.Empty)
+        val events = mutableListOf<KuiklyAudienceDelta>()
+        val room = KuiklyLiveRoom("live", false, true, deltaAudienceEvents = true)
+        fun subscribe() = backgroundScope.launch {
+            state.collectKuiklyAudienceEvents(room, joins, MutableStateFlow(null), MutableStateFlow(null),
+                {}, {}, { events += it; it !is KuiklyAudienceDelta.Joined })
+        }
+        val job = subscribe()
+        runCurrent()
+        val first = LiveMemberJoined(1, "u", "观众")
+        joins.emit(first)
+        state.value = state.value.copy(audienceCount = 1)
+        advanceTimeBy(200)
+        assertEquals(1, events.filterIsInstance<KuiklyAudienceDelta.Messages>().size)
+        job.cancel()
+        runCurrent()
+        joins.emit(first.copy(eventId = 2))
+        subscribe()
+        runCurrent()
+        joins.emit(first.copy(eventId = 3))
+        runCurrent()
+        assertEquals(listOf(1L, 3L), events.filterIsInstance<KuiklyAudienceDelta.Joined>().map { it.event.eventId })
+    }
+
     private val user = LiveAudienceUserSnapshot("user", "观众", "avatar")
 
     @Test
@@ -75,15 +102,15 @@ class KuiklyAudienceDeltasTest {
         runCurrent()
         assertEquals(KuiklyAudienceDelta.Messages(listOf(first), true), events.single())
 
-        val joined = message(2).copy(senderAvatarUrl = "avatar", kind = LiveAudienceMessageKind.MEMBER_JOINED)
+        val second = message(2).copy(senderAvatarUrl = "avatar")
         val third = message(3)
-        snapshots.value = snapshots.value.copy(messages = listOf(first, joined))
+        snapshots.value = snapshots.value.copy(messages = listOf(first, second))
         runCurrent()
-        snapshots.value = snapshots.value.copy(messages = listOf(first, joined, third))
+        snapshots.value = snapshots.value.copy(messages = listOf(first, second, third))
         runCurrent()
         advanceTimeBy(COMMENT_REFRESH_MILLIS + 1)
         assertFalse(events.last().replace)
-        assertEquals(listOf(joined, third), events.last().json().toLiveAudienceMessages())
+        assertEquals(listOf(second, third), events.last().json().toLiveAudienceMessages())
 
         val window = (100..299).map { message(it.toLong()) }
         snapshots.value = snapshots.value.copy(messages = window)

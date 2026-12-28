@@ -58,7 +58,7 @@ class LiveBridgeAudienceSession internal constructor(
             if (!released && session.isJoined) store.appendMessages(values)
         }
         override fun memberChanged(user: LiveAudienceUserSnapshot, joined: Boolean, timestampSeconds: Double) {
-            if (!released && session.isJoined) store.appendMemberMessage(user, joined, timestampSeconds)
+            if (!released && session.isJoined) store.memberChanged(user.id, user.name, joined)
         }
         override fun audienceCount(count: Int) {
             if (!released && session.isJoined) store.updateAudienceCount(count)
@@ -110,6 +110,7 @@ class LiveBridgeAudienceSession internal constructor(
         scope = scope,
     )
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = store.snapshots
+    override val memberJoined get() = store.memberJoined
     override val snapshot get() = store.snapshot()
 
     override fun sendBarrage(message: String, onFinished: (Boolean, String) -> Unit) = sendBarrage(message, "", onFinished)
@@ -136,6 +137,7 @@ class LiveBridgeAudienceSession internal constructor(
         // 仍持有 joined 令牌时冲刷尾批；其后所有互动立即失效。
         likes.release()
         released = true
+        store.clearMemberJoin()
         follow.release()
         store.updatePictureInPicture(false)
         store.updateInteractionReady(false)

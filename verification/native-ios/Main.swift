@@ -11,7 +11,7 @@ final class NativeCallbacks: GycLiveOperationCallback, GycLiveBooleanCallback, G
     func onLoading() {}
     func onPlaying() {}
     func onFailed(code: Int32, message: String) {}
-    func onRestCustomData(groupId: String, payload: String) {}
+    func onCustomMessage(groupId: String, payload: String) {}
     func onCurrentUserRemoved(groupId: String, operatorUserId: String) {}
     func onGroupDismissed(groupId: String) {}
     func onKickedOffline() {}

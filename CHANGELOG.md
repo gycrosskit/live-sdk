@@ -1,5 +1,11 @@
 # 更新记录
 
+## 3.0.0（Maven / iOS Git Pod / OHPM）
+
+- 移除成员合成评论、成员枚举和评论 kind 字段。观看命令新增 memberJoined 流，Kuikly 同名事件只通知当前节点，不参与历史恢复。
+- 群组 REST 回调从 onRestCustomData 改名为 onCustomMessage，三端必须同步更新观察者。业务正文、群组过滤及会话隔离不变。
+- 无效评论批次整体拒绝，增量状态快照不要求携带评论。
+
 ## 2.1.4（Maven / iOS Git Pod / OHPM）
 
 - 进房准备异常时释放资源，隔离成功通知中的异常。Android 停播失败时重试一次，避免同时播放两路音频。

@@ -3,6 +3,8 @@ package io.github.gycrosskit.livesdk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -31,14 +33,16 @@ class LiveBridgeAudienceSessionTest {
             a.observer.joined(host("A"), "notice")
             val message = LiveAudienceMessageSnapshot(1, 2.0, "viewer", "name", "", "hello")
             a.observer.messages(listOf(message, message))
-            a.observer.audience(listOf(LiveAudienceUserSnapshot("viewer", "", "")), 10)
+            val roster = List(10) { LiveAudienceUserSnapshot("viewer-$it", "", "") }
+            a.observer.audience(roster, 10)
             assertEquals(listOf(message), first.snapshot.messages)
             assertEquals(10, first.snapshot.audienceCount)
             a.observer.audienceCount(0)
-            val roster = listOf(LiveAudienceUserSnapshot("still-cached", "", ""))
-            a.observer.audienceList(roster)
             assertEquals(0, first.snapshot.audienceCount)
             assertEquals(roster, first.snapshot.audience)
+            a.observer.audienceList(emptyList())
+            assertEquals(0, first.snapshot.audienceCount)
+            assertTrue(first.snapshot.audience.isEmpty())
             first.release()
             runCurrent()
             assertEquals(0, b.joins)
@@ -105,26 +109,29 @@ class LiveBridgeAudienceSessionTest {
     }
 
     @Test
-    fun `member events reuse semantic snapshots and reject callbacks outside the joined session`() = runTest {
+    fun `member events stay outside snapshots and cannot escape the joined session`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val platform = Platform()
         val session = LiveBridgeAudienceSession("A", platform, LivePlaybackCallbacks(), Gate(), CoroutineScope(coroutineContext + SupervisorJob()))
         val user = LiveAudienceUserSnapshot("member", "name", "avatar")
+        val arrivals = mutableListOf<LiveMemberJoined>()
+        backgroundScope.launch { session.memberJoined.toList(arrivals) }
         try {
             runCurrent()
             platform.observer.memberChanged(user, true, 1.0)
-            assertTrue(session.snapshot.messages.isEmpty())
+            runCurrent()
+            assertTrue(arrivals.isEmpty())
             platform.observer.joined(host("A"), "")
             platform.observer.memberChanged(user, true, 2.0)
+            runCurrent()
+            assertEquals(listOf(LiveMemberJoined(1, "member", "name")), arrivals)
             platform.observer.memberChanged(user, false, 3.0)
-            val messages = session.snapshot.messages
-            assertEquals(listOf(LiveAudienceMessageKind.MEMBER_JOINED, LiveAudienceMessageKind.MEMBER_LEFT), messages.map { it.kind })
-            assertTrue(messages.all { it.sequence < 0 && it.content.isEmpty() })
-            assertEquals(listOf("name", "name"), messages.map { it.senderName })
-            assertEquals(listOf(2.0, 3.0), messages.map { it.timestampSeconds })
-            session.release()
             platform.observer.memberChanged(user, true, 4.0)
-            assertEquals(messages, session.snapshot.messages)
+            session.release()
+            platform.observer.memberChanged(user, true, 5.0)
+            runCurrent()
+            assertEquals(1, arrivals.size)
+            assertTrue(session.snapshot.messages.isEmpty())
         } finally {
             session.release(); platform.leaveFinished(true, 0, "")
             runCurrent(); Dispatchers.resetMain()

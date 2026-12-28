@@ -200,7 +200,7 @@ internal class KuiklyNativeLiveController(
             }, kuiklyLiveCallbacks({ room?.diagnostics == true }) { publish(it, token) }, likeReporter)
             audience = session
             snapshots = scope.launch {
-                session.snapshots.collectKuiklyAudienceEvents(request, audienceRequest, audienceListResults,
+                session.snapshots.collectKuiklyAudienceEvents(request, session.memberJoined, audienceRequest, audienceListResults,
                     emitSnapshot = { snapshot ->
                         publishDisplay(token, { snapshot.toKuiklySnapshotEventJson() })
                     },

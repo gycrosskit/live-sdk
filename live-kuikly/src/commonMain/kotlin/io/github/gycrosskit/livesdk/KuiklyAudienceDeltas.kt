@@ -1,9 +1,11 @@
 package io.github.gycrosskit.livesdk
 
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -12,6 +14,7 @@ internal sealed interface KuiklyAudienceDelta {
     data class State(val snapshot: LiveAudienceContentSnapshot) : KuiklyAudienceDelta
     data class Count(val count: Int) : KuiklyAudienceDelta
     data class Audience(val requestId: Long, val users: List<LiveAudienceUserSnapshot>) : KuiklyAudienceDelta
+    data class Joined(val event: LiveMemberJoined) : KuiklyAudienceDelta
     data class Messages(val messages: List<LiveAudienceMessageSnapshot>, val replace: Boolean) : KuiklyAudienceDelta
 
     fun fields(): Map<String, Any> = when (this) {
@@ -19,13 +22,15 @@ internal sealed interface KuiklyAudienceDelta {
         is Count -> mapOf("type" to "audienceCount", "count" to count)
         is Audience -> mapOf("type" to "audienceList", "requestId" to requestId,
             "audience" to users.map { it.toKuiklyUserFields() })
+        is Joined -> mapOf("type" to "memberJoined", "eventId" to event.eventId,
+            "userId" to event.userId, "nickname" to event.nickname)
         is Messages -> mapOf("type" to "messageBatch", "replace" to replace,
             "messages" to messages.map { it.toKuiklyMessageFields() })
     }
 
     fun json(): JSONObject = when (this) {
         is State -> snapshot.toKuiklySnapshotEventJson(delta = true)
-        is Count -> kuiklyJsonObject(fields())
+        is Count, is Joined -> kuiklyJsonObject(fields())
         is Audience -> JSONObject().put("type", "audienceList").put("requestId", requestId)
             .put("audience", kuiklyJsonArray(users.map { kuiklyJsonObject(it.toKuiklyUserFields()) }))
         is Messages -> JSONObject().put("type", "messageBatch").put("replace", replace)
@@ -38,12 +43,17 @@ internal fun JSONObject.audienceRequestId(): Long? =
 
 internal suspend fun StateFlow<LiveAudienceContentSnapshot>.collectKuiklyAudienceEvents(
     room: KuiklyLiveRoom,
+    memberJoined: Flow<LiveMemberJoined>,
     audienceRequest: StateFlow<Long?>,
     audienceListResults: StateFlow<LiveAudienceListResult?>,
     emitSnapshot: suspend (LiveAudienceContentSnapshot) -> Unit,
     emitLike: suspend (Long) -> Unit,
     emitDelta: suspend (KuiklyAudienceDelta) -> Boolean,
-) {
+) = coroutineScope {
+    // 与快照共用节点生命周期。进场只尝试一次，不阻塞评论恢复。
+    launch(start = CoroutineStart.UNDISPATCHED) {
+        memberJoined.collect { emitDelta(KuiklyAudienceDelta.Joined(it)) }
+    }
     if (room.deltaAudienceEvents) {
         collectKuiklyAudienceDeltas(audienceRequest, audienceListResults, emitDelta, emitLike)
     } else {

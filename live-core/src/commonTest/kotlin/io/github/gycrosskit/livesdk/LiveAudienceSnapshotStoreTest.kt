@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -89,23 +90,69 @@ class LiveAudienceSnapshotStoreTest {
     }
 
     @Test
-    fun `cumulative barrage snapshot cannot replay messages evicted by member events`() {
+    fun `member churn leaves the full cumulative window and deduplication intact`() {
         val store = LiveAudienceSnapshotStore("live-1")
         val incoming = (1L..200L).map { message(sequence = it) }
         assertEquals(200, store.appendBarrageSnapshot(incoming))
-        store.appendMemberMessage(LiveAudienceUserSnapshot("member", "Member", ""), true, 2.0)
-        val afterMember = store.snapshot().messages
-
+        val before = store.snapshot()
+        repeat(150) {
+            store.memberChanged("id-$it", "viewer", true)
+            store.memberChanged("id-$it", "viewer", false)
+        }
         assertEquals(0, store.appendBarrageSnapshot(incoming))
-        assertSame(afterMember, store.snapshot().messages)
+        assertSame(before, store.snapshot())
         val next = message(sequence = 201)
         assertEquals(1, store.appendBarrageSnapshot(incoming + listOf(next, next)))
-        assertEquals(200, store.snapshot().messages.size)
-        assertEquals(listOf(-1L, 201L), store.snapshot().messages.takeLast(2).map { it.sequence })
-        assertFalse(incoming.first() in store.snapshot().messages)
+        assertEquals(incoming.drop(1) + next, store.snapshot().messages)
         store.appendBarrageSnapshot(emptyList())
         assertEquals(1, store.appendBarrageSnapshot(listOf(incoming.first())))
         assertEquals(incoming.first(), store.snapshot().messages.last())
+    }
+
+    @Test
+    fun `busy collector keeps only the latest join and only a matching leave cancels it`() = runTest {
+        val store = LiveAudienceSnapshotStore("room")
+        val arrivals = mutableListOf<LiveMemberJoined>()
+        val firstSend = CompletableDeferred<Unit>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            store.memberJoined.collect {
+                arrivals += it
+                firstSend.await()
+            }
+        }
+        store.memberChanged("first", "First", true)
+        yield()
+        assertEquals(listOf(LiveMemberJoined(1, "first", "First")), arrivals)
+        repeat(150) { store.memberChanged("id-$it", "name", true) }
+        store.memberChanged("first", "First", false)
+        firstSend.complete(Unit)
+        yield()
+        assertEquals(listOf("first", "id-149"), arrivals.map { it.userId })
+
+        store.memberChanged("A", "A", true)
+        store.memberChanged("A", "A", false)
+        yield()
+        assertEquals(2, arrivals.size)
+        assertTrue(store.snapshot().messages.isEmpty())
+    }
+
+    @Test
+    fun `unobserved joins never replay and reentry gets a new id`() = runTest {
+        val store = LiveAudienceSnapshotStore("room")
+        val arrivals = mutableListOf<LiveMemberJoined>()
+        store.memberChanged("A", "first", true)
+        repeat(2) {
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                store.memberJoined.take(1).toList(arrivals)
+            }
+            yield()
+            assertEquals(it, arrivals.size)
+            store.memberChanged("A", "current", true)
+            collector.join()
+            store.memberChanged("A", "current", false)
+        }
+        assertEquals(listOf("current", "current"), arrivals.map { it.nickname })
+        assertTrue(arrivals.last().eventId > arrivals.first().eventId)
     }
 
     @Test
@@ -165,7 +212,7 @@ class LiveAudienceSnapshotStoreTest {
         store.appendMessage(message(sequence = 2))
         mutableAudience += LiveAudienceUserSnapshot("user-2", "B", "")
 
-        assertEquals(1, previous.messages.size)
+        assertEquals(listOf(message(sequence = 1)), previous.messages)
         assertEquals(1, previous.audience.size)
     }
 
@@ -189,7 +236,7 @@ class LiveAudienceSnapshotStoreTest {
         val owner = LiveAudienceUserSnapshot("host", "Host", "avatar")
         store.updateHost(store.snapshot().host.copy(owner = owner))
         store.updateFollowState(true, true, false, 12)
-        store.appendMemberMessage(owner, joined = true, timestampSeconds = 2.0)
+        store.memberChanged(owner.id, owner.name, joined = true)
         val previous = store.snapshot()
         store.updateIntroduction("notice")
         store.updateAudience(listOf(owner), count = 4)
@@ -198,7 +245,7 @@ class LiveAudienceSnapshotStoreTest {
         store.updatePictureInPicture(true)
         store.emitLikeEffect()
         store.emitLikeEffect()
-        store.appendMemberMessage(owner, joined = false, timestampSeconds = 3.0)
+        store.memberChanged(owner.id, owner.name, joined = false)
 
         val current = store.snapshot()
         assertEquals(previous.host, current.host)
@@ -207,9 +254,9 @@ class LiveAudienceSnapshotStoreTest {
         assertFalse(current.loading)
         assertTrue(current.interactionReady && current.pictureInPicture)
         assertEquals(2L, current.likeEffectSequence)
-        assertEquals(listOf(-1L, -2L), current.messages.map { it.sequence })
+        assertSame(previous.messages, current.messages)
         assertEquals("initial", previous.introduction)
-        assertEquals(1, previous.messages.size)
+        assertTrue(previous.messages.isEmpty())
     }
 
     private fun message(
