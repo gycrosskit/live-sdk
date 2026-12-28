@@ -114,23 +114,26 @@ class LiveBridgeAudienceSessionTest {
         val platform = Platform()
         val session = LiveBridgeAudienceSession("A", platform, LivePlaybackCallbacks(), Gate(), CoroutineScope(coroutineContext + SupervisorJob()))
         val user = LiveAudienceUserSnapshot("member", "name", "avatar")
-        val arrivals = mutableListOf<LiveMemberJoined>()
-        backgroundScope.launch { session.memberJoined.toList(arrivals) }
+        val changes = mutableListOf<LiveMemberChanged>()
+        backgroundScope.launch { session.memberChanged.toList(changes) }
         try {
             runCurrent()
             platform.observer.memberChanged(user, true, 1.0)
             runCurrent()
-            assertTrue(arrivals.isEmpty())
+            assertTrue(changes.isEmpty())
             platform.observer.joined(host("A"), "")
             platform.observer.memberChanged(user, true, 2.0)
-            runCurrent()
-            assertEquals(listOf(LiveMemberJoined(1, "member", "name")), arrivals)
             platform.observer.memberChanged(user, false, 3.0)
+            runCurrent()
+            assertEquals(
+                listOf(LiveMemberChanged(1, "member", "name", true), LiveMemberChanged(2, "member", "name", false)),
+                changes,
+            )
             platform.observer.memberChanged(user, true, 4.0)
             session.release()
             platform.observer.memberChanged(user, true, 5.0)
             runCurrent()
-            assertEquals(1, arrivals.size)
+            assertEquals(2, changes.size)
             assertTrue(session.snapshot.messages.isEmpty())
         } finally {
             session.release(); platform.leaveFinished(true, 0, "")

@@ -204,7 +204,7 @@ class AtomicAudienceView(
      * 但 AtomicX 的 Barrage、LiveInfo 与 LiveUserInfo 不会越过模块边界。
      */
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = snapshotStore.snapshots
-    override val memberJoined get() = snapshotStore.memberJoined
+    override val memberChanged get() = snapshotStore.memberChanged
     internal val audienceListResults get() = snapshotStore.audienceListResults.asStateFlow()
 
     override val snapshot: LiveAudienceContentSnapshot
@@ -553,7 +553,7 @@ class AtomicAudienceView(
     private fun releaseRoomResources() {
         if (interactionStoresReleased) return
         interactionStoresReleased = true
-        snapshotStore.clearMemberJoin()
+        snapshotStore.closeMemberEvents()
         cleanupAudienceResource("取消播放器订阅") { stopObservingPlayer?.invoke() }
         stopObservingPlayer = null
         if (playbackMode == LivePlaybackMode.ATOMIC_PLAYER) {
@@ -581,7 +581,7 @@ class AtomicAudienceView(
     private fun memberChanged(userInfo: LiveUserInfo, joined: Boolean) {
         AtomicMainThread.run {
             if (!interactionStoresReleased && session.isJoined) {
-                snapshotStore.memberChanged(userInfo.userID, userInfo.userName, joined)
+                snapshotStore.emitMemberChanged(userInfo.userID, userInfo.userName, joined)
             }
         }
     }

@@ -16,30 +16,30 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class KuiklyAudienceDeltasTest {
     @Test
-    fun joinsAreLiveOnlyAndFailedDeliveryDoesNotRetryOrRefreshComments() = runTest {
-        val joins = kotlinx.coroutines.flow.MutableSharedFlow<LiveMemberJoined>()
+    fun memberChangesAreLiveOnlyAndFailedDeliveryDoesNotRetryOrRefreshComments() = runTest {
+        val changes = kotlinx.coroutines.flow.MutableSharedFlow<LiveMemberChanged>()
         val state = MutableStateFlow(LiveAudienceContentSnapshot.Empty)
         val events = mutableListOf<KuiklyAudienceDelta>()
         val room = KuiklyLiveRoom("live", false, true, deltaAudienceEvents = true)
         fun subscribe() = backgroundScope.launch {
-            state.collectKuiklyAudienceEvents(room, joins, MutableStateFlow(null), MutableStateFlow(null),
-                {}, {}, { events += it; it !is KuiklyAudienceDelta.Joined })
+            state.collectKuiklyAudienceEvents(room, changes, MutableStateFlow(null), MutableStateFlow(null),
+                {}, {}, { events += it; it !is KuiklyAudienceDelta.MemberChanged })
         }
         val job = subscribe()
         runCurrent()
-        val first = LiveMemberJoined(1, "u", "观众")
-        joins.emit(first)
+        val first = LiveMemberChanged(1, "u", "观众", joined = true)
+        changes.emit(first)
         state.value = state.value.copy(audienceCount = 1)
         advanceTimeBy(200)
         assertEquals(1, events.filterIsInstance<KuiklyAudienceDelta.Messages>().size)
         job.cancel()
         runCurrent()
-        joins.emit(first.copy(eventId = 2))
+        changes.emit(first.copy(eventId = 2))
         subscribe()
         runCurrent()
-        joins.emit(first.copy(eventId = 3))
+        changes.emit(first.copy(eventId = 3, joined = false))
         runCurrent()
-        assertEquals(listOf(1L, 3L), events.filterIsInstance<KuiklyAudienceDelta.Joined>().map { it.event.eventId })
+        assertEquals(listOf(1L, 3L), events.filterIsInstance<KuiklyAudienceDelta.MemberChanged>().map { it.event.eventId })
     }
 
     private val user = LiveAudienceUserSnapshot("user", "观众", "avatar")

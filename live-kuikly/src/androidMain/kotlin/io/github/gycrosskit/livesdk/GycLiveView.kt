@@ -199,12 +199,12 @@ class GycLiveView internal constructor(
         snapshotJob?.cancel()
         if (request.deltaAudienceEvents && event == null) return
         snapshotJob = scope?.launch {
-            player.snapshots.collectKuiklyAudienceEvents(request, player.memberJoined, audienceRequest, player.audienceListResults,
+            player.snapshots.collectKuiklyAudienceEvents(request, player.memberChanged, audienceRequest, player.audienceListResults,
                 emitSnapshot = { snapshot -> emit(withContext(displayEncoder) { snapshot.toKuiklySnapshotEventMap() }) },
                 emitLike = { emit(it.kuiklyLikeEffectFields()) },
                 emitDelta = { delta ->
-                    // 短提示直接交给当下的回调，避免异步编码后送到重新挂接的页面。
-                    val fields = if (delta is KuiklyAudienceDelta.Joined) delta.fields()
+                    // 成员事件直接交给当下的回调，避免异步编码后送到重新挂接的页面。
+                    val fields = if (delta is KuiklyAudienceDelta.MemberChanged) delta.fields()
                         else withContext(displayEncoder) { delta.fields() }
                     // 宿主回调未注册时不把增量加入回放队列，恢复后补发当前窗口。
                     event?.let { it.invoke(fields); true } ?: false

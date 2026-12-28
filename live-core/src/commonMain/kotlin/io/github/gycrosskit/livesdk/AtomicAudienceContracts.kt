@@ -80,13 +80,19 @@ data class LiveAudienceMessageSnapshot(
 )
 
 /**
- * 当前观看节点的实时进场提示，不进入评论快照。
+ * 当前观看节点的实时成员进出事件，不进入评论快照。
  *
- * @property eventId 节点内递增的进场序号，同一用户重进时重新分配。
+ * @property eventId 节点内递增的成员事件序号，同一用户重进时重新分配。
  * @property userId SDK 用户 ID。
- * @property nickname 进场时的展示名，允许为空。
+ * @property nickname 事件发生时的展示名，允许为空。
+ * @property joined true 为加入，false 为离开。
  */
-data class LiveMemberJoined(val eventId: Long, val userId: String, val nickname: String)
+data class LiveMemberChanged(
+    val eventId: Long,
+    val userId: String,
+    val nickname: String,
+    val joined: Boolean,
+)
 
 /** 一次观众名单查询的结果，requestId 由页面在每次打开时生成。 */
 data class LiveAudienceListResult(val requestId: Long, val users: List<LiveAudienceUserSnapshot>)
