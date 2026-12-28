@@ -467,7 +467,7 @@ test('closing a session before it attempts to join never calls player leave', as
   assert.equal(f.calls.some(c => c[0] === 'join' || c[0] === 'leave'), false);
 });
 
-test('a join before liveEvent registration never enters the async bridge, but a leave still does', async () => {
+test('joins and leaves only enter the async bridge with liveEvent registered', async () => {
   const f = fixture(); const { view, events } = await joinedView(f, true);
   view.call('sdkObserve', '{"generation":1}', null); await tick();
   const [listener] = f.audience.listeners;
@@ -476,24 +476,25 @@ test('a join before liveEvent registration never enters the async bridge, but a 
   listener.onAudienceLeft(user);
   view.setProp('liveEvent', () => {});
   listener.onAudienceJoined(user);
-  assert.deepEqual(events.filter(e => e.type === 'memberChanged').map(e => e.joined), [false, true]);
+  listener.onAudienceLeft(user);
+  assert.deepEqual(events.filter(e => e.type === 'memberChanged').map(e => e.joined), [true, false]);
   view.onDestroy(); await tick();
 });
 
-test('memberJoined drops missing listeners and stale or ended sessions without suppressing liveEnded', async () => {
+test('memberChanged drops missing listeners and stale or ended sessions without suppressing liveEnded', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
   const view = new f.View(); view.attach();
   view.call('sdkJoin', JSON.stringify({ generation: 2, liveId: 'B' }), () => {});
   await tick();
   const publish = (generation, type) => view.call('publish', JSON.stringify({ generation, event: { type } }), null);
-  publish(2, 'memberJoined');
+  publish(2, 'memberChanged');
   const events = []; view.setProp('liveEvent', e => events.push(e.type));
-  publish(1, 'memberJoined');
-  publish(2, 'memberJoined');
+  publish(1, 'memberChanged');
+  publish(2, 'memberChanged');
   f.live.endLive('B');
-  publish(2, 'memberJoined');
+  publish(2, 'memberChanged');
   publish(2, 'liveEnded');
-  assert.deepEqual(events, ['memberJoined', 'liveEnded']);
+  assert.deepEqual(events, ['memberChanged', 'liveEnded']);
   view.onDestroy(); await tick();
 });
 

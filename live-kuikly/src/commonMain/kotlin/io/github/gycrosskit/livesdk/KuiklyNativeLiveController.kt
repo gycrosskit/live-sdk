@@ -79,7 +79,7 @@ internal class KuiklyNativeLiveController(
                         val user = event.optJSONObject("user") ?: return
                         observer?.memberChanged(
                             LiveAudienceUserSnapshot(user.optString("id"), user.optString("name"), user.optString("avatarUrl")),
-                            event.optBoolean("joined"), event.optDouble("timestampSeconds"),
+                            event.opt("joined") as? Boolean ?: return, event.optDouble("timestampSeconds"),
                         )
                     }
                     "audienceCount" -> observer?.audienceCount(event.optInt("count"))
@@ -200,7 +200,7 @@ internal class KuiklyNativeLiveController(
             }, kuiklyLiveCallbacks({ room?.diagnostics == true }) { publish(it, token) }, likeReporter)
             audience = session
             snapshots = scope.launch {
-                session.snapshots.collectKuiklyAudienceEvents(request, session.memberJoined, audienceRequest, audienceListResults,
+                session.snapshots.collectKuiklyAudienceEvents(request, session.memberChanged, audienceRequest, audienceListResults,
                     emitSnapshot = { snapshot ->
                         publishDisplay(token, { snapshot.toKuiklySnapshotEventJson() })
                     },

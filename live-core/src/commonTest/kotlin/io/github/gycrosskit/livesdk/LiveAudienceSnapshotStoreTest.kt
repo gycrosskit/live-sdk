@@ -90,15 +90,21 @@ class LiveAudienceSnapshotStoreTest {
     }
 
     @Test
-    fun `member churn leaves the full cumulative window and deduplication intact`() {
+    fun `member churn leaves the full cumulative window and deduplication intact`() = runTest {
         val store = LiveAudienceSnapshotStore("live-1")
+        val changes = mutableListOf<LiveMemberChanged>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            store.memberChanged.toList(changes)
+        }
         val incoming = (1L..200L).map { message(sequence = it) }
         assertEquals(200, store.appendBarrageSnapshot(incoming))
         val before = store.snapshot()
         repeat(150) {
-            store.memberChanged("id-$it", "viewer", true)
-            store.memberChanged("id-$it", "viewer", false)
+            store.emitMemberChanged("id-$it", "viewer", true)
+            store.emitMemberChanged("id-$it", "viewer", false)
+            yield()
         }
+        assertEquals(300, changes.size)
         assertEquals(0, store.appendBarrageSnapshot(incoming))
         assertSame(before, store.snapshot())
         val next = message(sequence = 201)
@@ -110,49 +116,68 @@ class LiveAudienceSnapshotStoreTest {
     }
 
     @Test
-    fun `busy collector keeps only the latest join and only a matching leave cancels it`() = runTest {
+    fun `member changes preserve order and give each reentry a distinct id`() = runTest {
         val store = LiveAudienceSnapshotStore("room")
-        val arrivals = mutableListOf<LiveMemberJoined>()
-        val firstSend = CompletableDeferred<Unit>()
-        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            store.memberJoined.collect {
-                arrivals += it
-                firstSend.await()
-            }
+        val changes = mutableListOf<LiveMemberChanged>()
+        val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+            store.memberChanged.take(3).toList(changes)
         }
-        store.memberChanged("first", "First", true)
-        yield()
-        assertEquals(listOf(LiveMemberJoined(1, "first", "First")), arrivals)
-        repeat(150) { store.memberChanged("id-$it", "name", true) }
-        store.memberChanged("first", "First", false)
-        firstSend.complete(Unit)
-        yield()
-        assertEquals(listOf("first", "id-149"), arrivals.map { it.userId })
-
-        store.memberChanged("A", "A", true)
-        store.memberChanged("A", "A", false)
-        yield()
-        assertEquals(2, arrivals.size)
+        store.emitMemberChanged("A", "Alice", true)
+        store.emitMemberChanged("A", "", false)
+        store.emitMemberChanged("A", "Alice", true)
+        collector.join()
+        assertEquals(
+            listOf(
+                LiveMemberChanged(1, "A", "Alice", true),
+                LiveMemberChanged(2, "A", "", false),
+                LiveMemberChanged(3, "A", "Alice", true),
+            ),
+            changes,
+        )
         assertTrue(store.snapshot().messages.isEmpty())
     }
 
     @Test
-    fun `unobserved joins never replay and reentry gets a new id`() = runTest {
+    fun `busy collector gets only the last 64 pending member changes in order`() = runTest {
         val store = LiveAudienceSnapshotStore("room")
-        val arrivals = mutableListOf<LiveMemberJoined>()
-        store.memberChanged("A", "first", true)
+        val changes = mutableListOf<LiveMemberChanged>()
+        val firstSend = CompletableDeferred<Unit>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            store.memberChanged.collect {
+                changes += it
+                firstSend.await()
+            }
+        }
+        store.emitMemberChanged("first", "First", true)
+        yield()
+        assertEquals(listOf(LiveMemberChanged(1, "first", "First", true)), changes)
+        repeat(150) { store.emitMemberChanged("id-$it", "name", it % 2 == 0) }
+        firstSend.complete(Unit)
+        yield()
+        assertEquals(
+            (86..149).map { LiveMemberChanged(it + 2L, "id-$it", "name", it % 2 == 0) },
+            changes.drop(1),
+        )
+        assertTrue(store.snapshot().messages.isEmpty())
+    }
+
+    @Test
+    fun `unobserved joins and leaves never replay`() = runTest {
+        val store = LiveAudienceSnapshotStore("room")
+        val changes = mutableListOf<LiveMemberChanged>()
+        store.emitMemberChanged("A", "first", true)
         repeat(2) {
             val collector = launch(start = CoroutineStart.UNDISPATCHED) {
-                store.memberJoined.take(1).toList(arrivals)
+                store.memberChanged.take(1).toList(changes)
             }
             yield()
-            assertEquals(it, arrivals.size)
-            store.memberChanged("A", "current", true)
+            assertEquals(it, changes.size)
+            store.emitMemberChanged("A", "current", true)
             collector.join()
-            store.memberChanged("A", "current", false)
+            store.emitMemberChanged("A", "current", false)
         }
-        assertEquals(listOf("current", "current"), arrivals.map { it.nickname })
-        assertTrue(arrivals.last().eventId > arrivals.first().eventId)
+        assertEquals(listOf("current", "current"), changes.map { it.nickname })
+        assertTrue(changes.last().eventId > changes.first().eventId)
     }
 
     @Test
@@ -236,7 +261,7 @@ class LiveAudienceSnapshotStoreTest {
         val owner = LiveAudienceUserSnapshot("host", "Host", "avatar")
         store.updateHost(store.snapshot().host.copy(owner = owner))
         store.updateFollowState(true, true, false, 12)
-        store.memberChanged(owner.id, owner.name, joined = true)
+        store.emitMemberChanged(owner.id, owner.name, joined = true)
         val previous = store.snapshot()
         store.updateIntroduction("notice")
         store.updateAudience(listOf(owner), count = 4)
@@ -245,7 +270,7 @@ class LiveAudienceSnapshotStoreTest {
         store.updatePictureInPicture(true)
         store.emitLikeEffect()
         store.emitLikeEffect()
-        store.memberChanged(owner.id, owner.name, joined = false)
+        store.emitMemberChanged(owner.id, owner.name, joined = false)
 
         val current = store.snapshot()
         assertEquals(previous.host, current.host)

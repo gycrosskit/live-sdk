@@ -147,13 +147,13 @@ class IosKuiklyLiveController private constructor(
                 audience = player
                 mount(player.view)
                 snapshots = scope.launch {
-                    player.snapshots.collectKuiklyAudienceEvents(request, player.memberJoined, audienceRequest, player.audienceListResults,
+                    player.snapshots.collectKuiklyAudienceEvents(request, player.memberChanged, audienceRequest, player.audienceListResults,
                         emitSnapshot = { snapshot ->
                             publishDisplay(token, { snapshot.toKuiklySnapshotEventMap() }, { snapshot.toKuiklySnapshotEventJson() })
                         },
                         emitLike = { sequence -> publishDisplay(token, sequence::kuiklyLikeEffectFields, sequence::kuiklyLikeEffectJson) },
                         emitDelta = { delta ->
-                            if (delta is KuiklyAudienceDelta.Joined) {
+                            if (delta is KuiklyAudienceDelta.MemberChanged) {
                                 if (onFields != null) onFields.invoke(delta.fields())
                                 else onEvent?.invoke(delta.json().toString())
                                 true
