@@ -741,6 +741,7 @@ export class NativeLiveSession {
     if (!this.valid() || !this.joined || !userId || userId !== this.info?.liveOwner.userID) throw new Error('Invalid follow target');
   }
   private valid(): boolean { return !this.closed && !this.channelEnded && GycLiveClient.isReady() && this.identity === GycLiveClient.currentUserId(); }
+  canPublishJoin(): boolean { return this.joined && this.valid(); }
   private memberChanged(user: LiveUserInfo, joined: boolean): void {
     this.event({ type: 'memberChanged', user: { id: user.userID, name: user.userName, avatarUrl: user.avatarURL },
       joined: joined, timestampSeconds: Date.now() / 1000 });

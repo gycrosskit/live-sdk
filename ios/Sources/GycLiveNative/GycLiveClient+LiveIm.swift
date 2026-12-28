@@ -59,7 +59,7 @@ final class LiveImListener: NSObject, V2TIMGroupListener, V2TIMSDKListener {
 
     func onReceiveRESTCustomData(groupID: String?, data: Data?) {
         guard let groupID, let data, let payload = String(data: data, encoding: .utf8) else { return }
-        deliver(groupID: groupID) { $0.onRestCustomData(groupId: groupID, payload: payload) }
+        deliver(groupID: groupID) { $0.onCustomMessage(groupId: groupID, payload: payload) }
     }
 
     func onMemberKicked(groupID: String?, opUser: V2TIMGroupMemberInfo, memberList: [V2TIMGroupMemberInfo]) {

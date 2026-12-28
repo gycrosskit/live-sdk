@@ -136,17 +136,17 @@ class AtomicAudienceView(
     }
 
     private val liveAudienceListener = object : LiveAudienceListener() {
-        override fun onOwnerJoined(owner: LiveUserInfo) = appendMemberMessage(owner, joined = true)
+        override fun onOwnerJoined(owner: LiveUserInfo) = memberChanged(owner, joined = true)
 
-        override fun onOwnerLeft(owner: LiveUserInfo) = appendMemberMessage(owner, joined = false)
+        override fun onOwnerLeft(owner: LiveUserInfo) = memberChanged(owner, joined = false)
 
-        override fun onAdminJoined(admin: LiveUserInfo) = appendMemberMessage(admin, joined = true)
+        override fun onAdminJoined(admin: LiveUserInfo) = memberChanged(admin, joined = true)
 
-        override fun onAdminLeft(admin: LiveUserInfo) = appendMemberMessage(admin, joined = false)
+        override fun onAdminLeft(admin: LiveUserInfo) = memberChanged(admin, joined = false)
 
-        override fun onAudienceJoined(audience: LiveUserInfo) = appendMemberMessage(audience, joined = true)
+        override fun onAudienceJoined(audience: LiveUserInfo) = memberChanged(audience, joined = true)
 
-        override fun onAudienceLeft(audience: LiveUserInfo) = appendMemberMessage(audience, joined = false)
+        override fun onAudienceLeft(audience: LiveUserInfo) = memberChanged(audience, joined = false)
 
         override fun onAudienceMessageDisabled(audience: LiveUserInfo, isDisable: Boolean) {
             post {
@@ -204,6 +204,7 @@ class AtomicAudienceView(
      * 但 AtomicX 的 Barrage、LiveInfo 与 LiveUserInfo 不会越过模块边界。
      */
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = snapshotStore.snapshots
+    override val memberJoined get() = snapshotStore.memberJoined
     internal val audienceListResults get() = snapshotStore.audienceListResults.asStateFlow()
 
     override val snapshot: LiveAudienceContentSnapshot
@@ -552,6 +553,7 @@ class AtomicAudienceView(
     private fun releaseRoomResources() {
         if (interactionStoresReleased) return
         interactionStoresReleased = true
+        snapshotStore.clearMemberJoin()
         cleanupAudienceResource("取消播放器订阅") { stopObservingPlayer?.invoke() }
         stopObservingPlayer = null
         if (playbackMode == LivePlaybackMode.ATOMIC_PLAYER) {
@@ -575,22 +577,12 @@ class AtomicAudienceView(
         snapshotStore.appendBarrageSnapshot(incoming, Barrage::audienceIdentity, Barrage::toAudienceMessageSnapshot)
     }
 
-    /**
-     * 成员进退房只消费 AtomicX AudienceStore 事件，避免再与 IM 群成员回调重复计数和重复展示。
-     * 人工弹幕保留完整 sender 副本，因此消息列表能继续显示成员昵称和头像。
-     */
-    private fun appendMemberMessage(userInfo: LiveUserInfo, joined: Boolean) {
-        post {
-            if (interactionStoresReleased || !session.isJoined) return@post
-            snapshotStore.appendMemberMessage(
-                user = LiveAudienceUserSnapshot(
-                    id = userInfo.userID,
-                    name = userInfo.userName,
-                    avatarUrl = userInfo.avatarURL,
-                ),
-                joined = joined,
-                timestampSeconds = System.currentTimeMillis() / 1_000.0,
-            )
+    // 只消费 AudienceStore 事件，避免和 IM 群成员回调重复展示。已在主线程时直接合并。
+    private fun memberChanged(userInfo: LiveUserInfo, joined: Boolean) {
+        AtomicMainThread.run {
+            if (!interactionStoresReleased && session.isJoined) {
+                snapshotStore.memberChanged(userInfo.userID, userInfo.userName, joined)
+            }
         }
     }
 
@@ -623,7 +615,7 @@ internal fun Barrage.audienceIdentity(previous: LiveAudienceMessageIdentity?): L
         previous.timestampSeconds == timestampInSecond.toDouble() && previous.content == textContent &&
         previous.businessId == businessID && previous.data == data) return previous
     return LiveAudienceMessageIdentity(
-        sender.userID, sequence, timestampInSecond.toDouble(), textContent, businessID, data, LiveAudienceMessageKind.TEXT,
+        sender.userID, sequence, timestampInSecond.toDouble(), textContent, businessID, data,
     )
 }
 

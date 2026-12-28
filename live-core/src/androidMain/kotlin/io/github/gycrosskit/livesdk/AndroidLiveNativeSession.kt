@@ -27,6 +27,8 @@ class AndroidLiveAudienceSession(
     val view: View get() = player.nativeView
     /** 与底层观看会话共用的中立状态流。 */
     val snapshots get() = player.snapshots
+    /** 当前节点实时进场提示，未订阅时不保留。 */
+    val memberJoined get() = player.memberJoined
     val audienceListResults get() = player.audienceListResults
     /** 当前已确认观看快照。 */
     val snapshot: LiveAudienceContentSnapshot get() = player.snapshot

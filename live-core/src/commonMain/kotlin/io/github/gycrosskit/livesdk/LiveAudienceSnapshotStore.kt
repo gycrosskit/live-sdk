@@ -1,8 +1,12 @@
 package io.github.gycrosskit.livesdk
 
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
- * Android AtomicX Store 与 iOS Swift Bridge 共用的 StateFlow 快照累加器。
+ * 三端共用观看状态及进场提示，所有写入在主线程串行执行。
  *
  * 平台层只把 SDK 回调转换为中立模型；弹幕去重、有界列表、加载、PiP、主播和观众快照的
  * 状态更新规则只在 commonMain 维护一份。
@@ -15,16 +19,22 @@ internal class LiveAudienceSnapshotStore(
     private val messages = ArrayDeque<LiveAudienceMessageSnapshot>()
     private val knownMessageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
     private var barrageKeys = linkedSetOf<LiveAudienceMessageIdentity>()
-    private var syntheticMessageSequence = -1L
+    private var joinSequence = 0L
+    private var lastJoinedUserId: String? = null
+    // 无订阅时不重放。跨桥繁忙时只保留最新待发项，null 仅用于撤销该项。
+    private val arrivals = MutableSharedFlow<LiveMemberJoined?>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val memberJoined = arrivals.filterNotNull()
 
-    // 两端 SDK 回调统一在主线程更新；快照只由这个 StateFlow 持有。
-    val snapshots = kotlinx.coroutines.flow.MutableStateFlow(
+    val snapshots = MutableStateFlow(
         LiveAudienceContentSnapshot.Empty.copy(
             introduction = initialIntroduction,
             host = emptyLiveAudienceHost(liveId),
         ),
     )
-    val audienceListResults = kotlinx.coroutines.flow.MutableStateFlow<LiveAudienceListResult?>(null)
+    val audienceListResults = MutableStateFlow<LiveAudienceListResult?>(null)
 
     /** 读取已发布快照；后续回调通过 copy 更新，不会原地改写旧快照。 */
     fun snapshot() = snapshots.value
@@ -146,28 +156,20 @@ internal class LiveAudienceSnapshotStore(
     fun appendMessage(message: LiveAudienceMessageSnapshot): Boolean =
         appendMessages(listOf(message)) > 0
 
-    /**
-     * 双端成员事件统一转为语义消息；负序号与 SDK 正常弹幕隔离，显示文案留给 shared 资源系统处理。
-     */
-    fun appendMemberMessage(
-        user: LiveAudienceUserSnapshot,
-        joined: Boolean,
-        timestampSeconds: Double,
-    ): Boolean = appendMessage(
-        LiveAudienceMessageSnapshot(
-            sequence = syntheticMessageSequence--,
-            timestampSeconds = timestampSeconds,
-            senderId = user.id,
-            senderName = user.name,
-            senderAvatarUrl = user.avatarUrl,
-            content = "",
-            kind = if (joined) {
-                LiveAudienceMessageKind.MEMBER_JOINED
-            } else {
-                LiveAudienceMessageKind.MEMBER_LEFT
-            },
-        ),
-    )
+    fun memberChanged(userId: String, nickname: String, joined: Boolean) {
+        if (joined) {
+            if (arrivals.subscriptionCount.value == 0) return
+            lastJoinedUserId = userId
+            arrivals.tryEmit(LiveMemberJoined(++joinSequence, userId, nickname))
+        } else if (lastJoinedUserId == userId) {
+            clearMemberJoin()
+        }
+    }
+
+    fun clearMemberJoin() {
+        lastJoinedUserId = null
+        arrivals.tryEmit(null)
+    }
 }
 
 /** 使用结构化键避免字段内容包含分隔符时产生误判，同时保留重连后的综合去重语义。 */
@@ -178,7 +180,6 @@ internal data class LiveAudienceMessageIdentity(
     val content: String,
     val businessId: String,
     val data: String,
-    val kind: LiveAudienceMessageKind,
 )
 
 internal val LiveAudienceMessageSnapshot.identityKey: LiveAudienceMessageIdentity
@@ -189,7 +190,6 @@ internal val LiveAudienceMessageSnapshot.identityKey: LiveAudienceMessageIdentit
         content = content,
         businessId = businessId,
         data = data,
-        kind = kind,
     )
 
 private fun emptyLiveAudienceHost(liveId: String) = LiveAudienceHostSnapshot(

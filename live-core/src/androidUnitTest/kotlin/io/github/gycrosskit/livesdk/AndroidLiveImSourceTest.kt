@@ -16,7 +16,7 @@ class AndroidLiveImSourceTest {
         val events = mutableListOf<String>()
         val diagnostics = mutableListOf<LiveDiagnosticEvent>()
         override fun onLiveDiagnostic(event: LiveDiagnosticEvent) { diagnostics += event }
-        override fun onRestCustomData(groupId: String, payload: String) { events += payload }
+        override fun onCustomMessage(groupId: String, payload: String) { events += payload }
         override fun onCurrentUserRemoved(groupId: String, operatorUserId: String) { events += "removed:$operatorUserId" }
         override fun onGroupDismissed(groupId: String) { events += "dismissed" }
         override fun onKickedOffline() { events += "offline" }

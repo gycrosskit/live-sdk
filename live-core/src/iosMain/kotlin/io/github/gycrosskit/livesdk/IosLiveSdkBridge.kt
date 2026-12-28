@@ -216,7 +216,7 @@ interface IosLiveImObserver {
      * @param groupId 当前绑定中的腾讯群组 ID。
      * @param payload UTF-8 透传正文，组件不解释业务字段。
      */
-    fun onRestCustomData(groupId: String, payload: String)
+    fun onCustomMessage(groupId: String, payload: String)
 
     /**
      * 当前账号被移出绑定群组。

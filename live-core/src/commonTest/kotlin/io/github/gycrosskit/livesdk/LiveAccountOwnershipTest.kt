@@ -24,7 +24,7 @@ class LiveAccountOwnershipTest {
         assertEquals(LiveAccountAction.REJECT, liveAccountPreparationAction(null, false, "foreign", next, false))
         assertFalse(liveOwnsActualIdentity(next, true, "foreign"))
         val observer = object : LiveImObserver {
-            override fun onRestCustomData(groupId: String, payload: String) = Unit
+            override fun onCustomMessage(groupId: String, payload: String) = Unit
             override fun onCurrentUserRemoved(groupId: String, operatorUserId: String) = Unit
             override fun onGroupDismissed(groupId: String) = Unit
             override fun onKickedOffline() = Unit

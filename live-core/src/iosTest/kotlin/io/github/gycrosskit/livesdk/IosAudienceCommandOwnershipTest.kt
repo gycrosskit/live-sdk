@@ -2,6 +2,8 @@
 package io.github.gycrosskit.livesdk
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import platform.UIKit.UIView
 import kotlin.test.*
@@ -20,6 +22,34 @@ class IosAudienceCommandOwnershipTest {
             assertTrue(bridge.created.isEmpty())
         } finally {
             view.release()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun onlyJoinedIosViewForwardsRealtimeArrivals() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val bridge = RecordingAudienceBridge()
+        val view = IosAtomicAudienceView(bridge, "A", LivePlaybackCallbackListener { LivePlaybackCallbacks() },
+            LiveLikeReporter.None)
+        try {
+            view.mount(UIView())
+            val observer = bridge.observers.getValue("A")
+            val arrivals = mutableListOf<LiveMemberJoined>()
+            backgroundScope.launch { view.memberJoined.toList(arrivals) }
+            runCurrent()
+            observer.onMemberChanged(true, "before", "Before", "", 1.0)
+            runCurrent()
+            observer.onJoinSucceeded()
+            observer.onMemberChanged(true, "viewer", "Viewer", "", 2.0)
+            runCurrent()
+            view.release()
+            observer.onMemberChanged(true, "late", "Late", "", 3.0)
+            runCurrent()
+            assertEquals(listOf(LiveMemberJoined(1, "viewer", "Viewer")), arrivals)
+            assertTrue(view.snapshot.messages.isEmpty())
+        } finally {
+            view.release()
+            bridge.completeLeave()
             Dispatchers.resetMain()
         }
     }

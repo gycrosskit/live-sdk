@@ -27,7 +27,7 @@ class AndroidLiveImSource internal constructor(private val sdk: LiveImRegistrati
         val group = object : V2TIMGroupListener() {
             override fun onReceiveRESTCustomData(groupID: String?, customData: ByteArray?) = synchronized(lock) {
                 if (groupID != null && customData != null && gate.accepts(binding, groupID))
-                    binding.observer.onRestCustomData(groupID, customData.toString(Charsets.UTF_8))
+                    binding.observer.onCustomMessage(groupID, customData.toString(Charsets.UTF_8))
             }
             override fun onMemberKicked(recvGroupID: String?, opUser: V2TIMGroupMemberInfo?, memberList: MutableList<V2TIMGroupMemberInfo>?) = synchronized(lock) {
                 if (recvGroupID == null || !gate.accepts(binding, recvGroupID)) return@synchronized
