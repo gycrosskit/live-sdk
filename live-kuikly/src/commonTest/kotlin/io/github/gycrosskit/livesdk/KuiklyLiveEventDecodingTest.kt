@@ -12,10 +12,34 @@ import kotlin.test.assertTrue
 
 class KuiklyLiveEventDecodingTest {
     @Test
-    fun snapshotEncodingRoundTripPreservesEveryFieldAndMessageKind() {
+    fun memberJoinUsesTheSameFieldsOnBothBridges() {
+        val joined = LiveMemberJoined(123, "u", "观众")
+        val event = KuiklyAudienceDelta.Joined(joined)
+        assertEquals("memberJoined", event.fields()["type"])
+        assertEquals(joined, JSONObject(event.json().toString()).toLiveMemberJoined())
+        assertNull(event.json().toLiveAudienceMessages())
+        assertNull(JSONObject("""{"type":"memberJoined","eventId":1}""").toLiveMemberJoined())
+    }
+
+    @Test
+    fun invalidBatchNeverBecomesAnEmptyOrPartialReplacement() {
+        val item = """{"sequence":1,"timestampSeconds":2.5,"senderId":"u","content":""}"""
+        for (replace in listOf(true, false)) {
+            fun decode(items: String) = JSONObject("""{"type":"messageBatch","replace":$replace,"messages":$items}""")
+                .toLiveAudienceMessages()
+            assertEquals(emptyList(), decode("[]"))
+            assertEquals("", decode("[$item]")?.single()?.content)
+            for (invalid in listOf("null", "{}", "[{}]", "[null]", "[$item, false]", "[$item, {}]",
+                "[${item.replace("2.5", "true")}]")) assertNull(decode(invalid))
+        }
+        assertNull(JSONObject("""{"type":"messageBatch"}""").toLiveAudienceMessages())
+    }
+
+    @Test
+    fun snapshotEncodingRoundTripPreservesEveryField() {
         val user = LiveAudienceUserSnapshot("owner", "", "avatar")
         val snapshot = LiveAudienceContentSnapshot(
-            messages = LiveAudienceMessageKind.entries.mapIndexed { index, kind ->
+            messages = List(3) { index ->
                 LiveAudienceMessageSnapshot(
                     sequence = index.toLong() - 1,
                     timestampSeconds = 123.5,
@@ -25,7 +49,6 @@ class KuiklyLiveEventDecodingTest {
                     content = "raw \"text\"\n你好",
                     businessId = "business",
                     data = "{\"amount\":\"$1\",\"emoji\":\"😮‍💨\"}",
-                    kind = kind,
                 )
             },
             introduction = "notice",
@@ -55,11 +78,10 @@ class KuiklyLiveEventDecodingTest {
 
     @Test
     fun malformedContainersAndArrayItemsAreIgnoredWithoutDroppingValidItems() {
-        val event = JSONObject("""{"type":"snapshot","snapshot":{"host":{"owner":false},"messages":[false,4,"bad",[],{"kind":"FUTURE_KIND","content":"original","businessId":"business","data":"raw"}],"audience":[false,[],"bad",{"id":"viewer","name":"","avatarUrl":"avatar"}]}}""")
+        val event = JSONObject("""{"type":"snapshot","snapshot":{"host":{"owner":false},"messages":[false,4,"bad",[],{"content":"original","businessId":"business","data":"raw"}],"audience":[false,[],"bad",{"id":"viewer","name":"","avatarUrl":"avatar"}]}}""")
         val snapshot = assertNotNull(event.toLiveAudienceSnapshot())
         assertNull(snapshot.host.owner)
         val message = snapshot.messages.single()
-        assertEquals(LiveAudienceMessageKind.TEXT, message.kind)
         assertEquals("original", message.content)
         assertEquals("business", message.businessId)
         assertEquals("raw", message.data)

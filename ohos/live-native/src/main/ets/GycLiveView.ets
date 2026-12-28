@@ -384,7 +384,12 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
       }
     }
   }
-  private emit(event: LiveNativeEvent): void { if (!this.destroyed) this.nativeCallback?.(event); }
+  private emit(event: LiveNativeEvent): void {
+    if (this.destroyed) return;
+    // 进场提示不补发，离开事件仍交给共享层撤销待发提示。
+    if (event.type === 'memberChanged' && event.joined && !this.publicCallback) return;
+    this.nativeCallback?.(event);
+  }
   playerViewParameters(session: NativeLiveSession): AtomicPlaybackViewParameters {
     return { view: session.view!, mixSurfaceController: this.surfaceController };
   }
@@ -405,6 +410,12 @@ export class GycLiveView extends KuiklyRenderBaseView implements LivePictureInPi
     // 宿主的预布局提示不是系统 PiP 状态，不能更新公共快照。
     if (method === 'updatePictureInPicture') { callback?.({ success: true }); return null; }
     if (method === 'publish') {
+      // 进场事件可能在跨桥编码期间关播。终态事件本身仍按原路径交付。
+      if ((value.event as LiveNativeEvent)?.type === 'memberJoined' &&
+        (!this.session || this.session.generation !== value.generation || !this.session.canPublishJoin())) {
+        callback?.({ success: false });
+        return null;
+      }
       if (typeof value.generation === 'number' && value.generation >= this.publishedGeneration) {
         this.publishedGeneration = value.generation;
         if (value.event && this.publicCallback) {

@@ -25,13 +25,13 @@ class KuiklyLiveProtocolTest {
 
     @Test fun snapshotKeepsTheExistingMessageAndHostContract() {
         val snapshot = LiveAudienceContentSnapshot.Empty.copy(
-            messages = listOf(LiveAudienceMessageSnapshot(7L, 3.5, "u", "name", "avatar", "a\"b", "biz", "payload", LiveAudienceMessageKind.MEMBER_LEFT)),
+            messages = listOf(LiveAudienceMessageSnapshot(7L, 3.5, "u", "name", "avatar", "a\"b", "biz", "payload")),
             host = LiveAudienceContentSnapshot.Empty.host.copy(roomId = "room", followed = true),
         )
         val json = JSONObject(snapshot.toKuiklySnapshotEventJson().toString()).optJSONObject("snapshot")!!
         assertTrue(json.optJSONObject("host")!!.optBoolean("followed"))
         assertFalse(json.optJSONObject("host")!!.has("owner"))
         assertEquals("a\"b", json.optJSONArray("messages")!!.optJSONObject(0)!!.optString("content"))
-        assertEquals("MEMBER_LEFT", json.optJSONArray("messages")!!.optJSONObject(0)!!.optString("kind"))
+        assertFalse(json.optJSONArray("messages")!!.optJSONObject(0)!!.has("kind"))
     }
 }

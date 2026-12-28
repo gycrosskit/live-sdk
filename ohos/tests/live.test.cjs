@@ -467,6 +467,36 @@ test('closing a session before it attempts to join never calls player leave', as
   assert.equal(f.calls.some(c => c[0] === 'join' || c[0] === 'leave'), false);
 });
 
+test('a join before liveEvent registration never enters the async bridge, but a leave still does', async () => {
+  const f = fixture(); const { view, events } = await joinedView(f, true);
+  view.call('sdkObserve', '{"generation":1}', null); await tick();
+  const [listener] = f.audience.listeners;
+  const user = { userID: 'member', userName: 'Member', avatarURL: '' };
+  listener.onAudienceJoined(user);
+  listener.onAudienceLeft(user);
+  view.setProp('liveEvent', () => {});
+  listener.onAudienceJoined(user);
+  assert.deepEqual(events.filter(e => e.type === 'memberChanged').map(e => e.joined), [false, true]);
+  view.onDestroy(); await tick();
+});
+
+test('memberJoined drops missing listeners and stale or ended sessions without suppressing liveEnded', async () => {
+  const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
+  const view = new f.View(); view.attach();
+  view.call('sdkJoin', JSON.stringify({ generation: 2, liveId: 'B' }), () => {});
+  await tick();
+  const publish = (generation, type) => view.call('publish', JSON.stringify({ generation, event: { type } }), null);
+  publish(2, 'memberJoined');
+  const events = []; view.setProp('liveEvent', e => events.push(e.type));
+  publish(1, 'memberJoined');
+  publish(2, 'memberJoined');
+  f.live.endLive('B');
+  publish(2, 'memberJoined');
+  publish(2, 'liveEnded');
+  assert.deepEqual(events, ['memberJoined', 'liveEnded']);
+  view.onDestroy(); await tick();
+});
+
 test('SDK view rejects a stale leave and suppresses old snapshot publication', async () => {
   const f = fixture(); await f.client.login(123, 'viewer', 'sig', {}); f.client.setForeground(true);
   const view = new f.View(); view.attach(); const events = []; view.setProp('liveEvent', e => events.push(e));
@@ -1144,6 +1174,7 @@ test('delta observation with a positive count does not read or fetch the unsubsc
   f.audience.liveAudienceState.audienceCount = 42;
   [...f.timers.values()][0](); [...f.timers.values()][0]();
   const [listener] = f.audience.listeners;
+  view.setProp('liveEvent', () => {});
   listener.onAudienceJoined({ userID: 'member', userName: 'Member', avatarURL: '' });
   listener.onAudienceMessageDisabled({ userID: 'viewer' }, true);
   assert.deepEqual(events.filter(e => e.type === 'audienceCount').map(e => [e.count, e.generation]), [[3, 1], [42, 1]]);

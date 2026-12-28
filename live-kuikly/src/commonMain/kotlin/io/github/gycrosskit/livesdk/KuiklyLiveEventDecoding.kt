@@ -3,7 +3,16 @@ package io.github.gycrosskit.livesdk
 import com.tencent.kuikly.core.nvi.serialization.json.JSONArray
 import com.tencent.kuikly.core.nvi.serialization.json.JSONObject
 
-/** 只读取 snapshot 信封；成员消息保留语义与原始内容，由宿主按当前语言展示。 */
+/** 进场提示与评论无关，缺少节点内序号或用户标识时忽略。 */
+fun JSONObject.toLiveMemberJoined(): LiveMemberJoined? {
+    if (optString("type") != "memberJoined") return null
+    val id = optLong("eventId")
+    val userId = opt("userId") as? String ?: return null
+    if (id <= 0 || userId.isBlank()) return null
+    return LiveMemberJoined(id, userId, optString("nickname"))
+}
+
+/** 增量状态快照不含评论，完整快照沿用宽松解析。 */
 fun JSONObject.toLiveAudienceSnapshot(): LiveAudienceContentSnapshot? {
     if (optString("type") != "snapshot") return null
     val snapshot = opt("snapshot") as? JSONObject ?: return null
@@ -33,29 +42,33 @@ fun JSONObject.toLiveAudienceSnapshot(): LiveAudienceContentSnapshot? {
 
 /** 解码增量弹幕事件；replace 由接收方先读取并决定追加或替换。 */
 fun JSONObject.toLiveAudienceMessages(): List<LiveAudienceMessageSnapshot>? =
-    if (optString("type") == "messageBatch") (opt("messages") as? JSONArray)?.toLiveMessages() else null
+    if (optString("type") == "messageBatch") (opt("messages") as? JSONArray)?.toLiveMessages(strict = true) else null
 
 /** 名单只在当前订阅内使用；requestId 由宿主核对。 */
 fun JSONObject.toLiveAudienceList(): List<LiveAudienceUserSnapshot>? =
     if (optString("type") == "audienceList") (opt("audience") as? JSONArray)?.toLiveUsers() else null
 
-private fun JSONArray.toLiveMessages() = (0 until length()).mapNotNull { index ->
-    val item = opt(index) as? JSONObject ?: return@mapNotNull null
-    LiveAudienceMessageSnapshot(
-        sequence = item.optLong("sequence"),
-        timestampSeconds = item.optDouble("timestampSeconds"),
-        senderId = item.optString("senderId"),
-        senderName = item.optString("senderName"),
-        senderAvatarUrl = item.optString("senderAvatarUrl"),
-        content = item.optString("content"),
-        businessId = item.optString("businessId"),
-        data = item.optString("data"),
-        kind = when (item.optString("kind")) {
-            "MEMBER_JOINED" -> LiveAudienceMessageKind.MEMBER_JOINED
-            "MEMBER_LEFT" -> LiveAudienceMessageKind.MEMBER_LEFT
-            else -> LiveAudienceMessageKind.TEXT
-        },
-    )
+private fun JSONArray.toLiveMessages(strict: Boolean = false): List<LiveAudienceMessageSnapshot>? {
+    val result = ArrayList<LiveAudienceMessageSnapshot>(length())
+    for (index in 0 until length()) {
+        val item = opt(index) as? JSONObject
+        // 批次必须完整，避免损坏的替换批次被解释成合法空窗。
+        if (strict && (item == null || item.opt("sequence") !is Number ||
+                item.opt("timestampSeconds") !is Number || item.opt("senderId") !is String ||
+                item.opt("content") !is String)) return null
+        if (item == null) continue
+        result += LiveAudienceMessageSnapshot(
+            sequence = item.optLong("sequence"),
+            timestampSeconds = item.optDouble("timestampSeconds"),
+            senderId = item.optString("senderId"),
+            senderName = item.optString("senderName"),
+            senderAvatarUrl = item.optString("senderAvatarUrl"),
+            content = item.optString("content"),
+            businessId = item.optString("businessId"),
+            data = item.optString("data"),
+        )
+    }
+    return result
 }
 
 private fun JSONArray.toLiveUsers() = (0 until length()).mapNotNull { index ->

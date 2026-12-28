@@ -130,7 +130,7 @@ public protocol GycLiveImObserver {
     /// 绑定群组的原始 UTF-8 REST 透传数据。
     /// - Parameter groupId: 当前绑定群组 ID。
     /// - Parameter payload: UTF-8 透传正文，业务协议由宿主解析。
-    func onRestCustomData(groupId: String, payload: String)
+    func onCustomMessage(groupId: String, payload: String)
     /// 当前登录账号被移出绑定群组。
     /// - Parameter groupId: 当前绑定群组 ID。
     /// - Parameter operatorUserId: 移出操作者账号，SDK 未提供时为空。

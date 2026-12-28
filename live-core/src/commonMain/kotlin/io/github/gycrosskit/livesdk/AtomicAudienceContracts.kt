@@ -64,10 +64,9 @@ interface AtomicAudienceListener {
  * @property senderId 发送者账号 ID。
  * @property senderName 发送者展示名，允许为空。
  * @property senderAvatarUrl 发送者头像 URL，允许为空。
- * @property content 文本内容；成员事件为空，由 shared 根据 [kind] 生成展示文案。
+ * @property content 评论原文，允许携带扩展字段的消息为空。
  * @property businessId SDK 自定义业务标识，无值时为空。
  * @property data SDK 自定义透传数据，无值时为空。
- * @property kind 消息的语义类型。
  */
 data class LiveAudienceMessageSnapshot(
     val sequence: Long,
@@ -78,18 +77,16 @@ data class LiveAudienceMessageSnapshot(
     val content: String,
     val businessId: String = "",
     val data: String = "",
-    val kind: LiveAudienceMessageKind = LiveAudienceMessageKind.TEXT,
 )
 
-/** 平台成员回调只携带语义类型，最终展示文案由 shared UI 按当前语言解析。 */
-enum class LiveAudienceMessageKind {
-    /** 真实文本弹幕。 */
-    TEXT,
-    /** 成员加入，展示文案由宿主生成。 */
-    MEMBER_JOINED,
-    /** 成员离开，展示文案由宿主生成。 */
-    MEMBER_LEFT,
-}
+/**
+ * 当前观看节点的实时进场提示，不进入评论快照。
+ *
+ * @property eventId 节点内递增的进场序号，同一用户重进时重新分配。
+ * @property userId SDK 用户 ID。
+ * @property nickname 进场时的展示名，允许为空。
+ */
+data class LiveMemberJoined(val eventId: Long, val userId: String, val nickname: String)
 
 /** 一次观众名单查询的结果，requestId 由页面在每次打开时生成。 */
 data class LiveAudienceListResult(val requestId: Long, val users: List<LiveAudienceUserSnapshot>)
@@ -139,7 +136,7 @@ data class LiveAudienceHostSnapshot(
  * @property likeEffectSequence 点赞动效事件序号，每次收到有效点赞时递增。
  * @property host 当前直播间和主播快照。
  * @property audience 当前已获得资料的在线观众。
- * @property audienceCount SDK 报告的在线总数，不小于 [audience] 的数量。
+ * @property audienceCount 在线总数。按需查询名单时，人数可先于 [audience] 更新。
  */
 data class LiveAudienceContentSnapshot(
     val messages: List<LiveAudienceMessageSnapshot>,

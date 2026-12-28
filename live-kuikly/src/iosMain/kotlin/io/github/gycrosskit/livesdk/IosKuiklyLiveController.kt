@@ -147,12 +147,18 @@ class IosKuiklyLiveController private constructor(
                 audience = player
                 mount(player.view)
                 snapshots = scope.launch {
-                    player.snapshots.collectKuiklyAudienceEvents(request, audienceRequest, player.audienceListResults,
+                    player.snapshots.collectKuiklyAudienceEvents(request, player.memberJoined, audienceRequest, player.audienceListResults,
                         emitSnapshot = { snapshot ->
                             publishDisplay(token, { snapshot.toKuiklySnapshotEventMap() }, { snapshot.toKuiklySnapshotEventJson() })
                         },
                         emitLike = { sequence -> publishDisplay(token, sequence::kuiklyLikeEffectFields, sequence::kuiklyLikeEffectJson) },
-                        emitDelta = { publishDisplay(token, it::fields, it::json) })
+                        emitDelta = { delta ->
+                            if (delta is KuiklyAudienceDelta.Joined) {
+                                if (onFields != null) onFields.invoke(delta.fields())
+                                else onEvent?.invoke(delta.json().toString())
+                                true
+                            } else publishDisplay(token, delta::fields, delta::json)
+                        })
                 }
             } catch (_: Exception) { publish(liveEventFields("joinFailed", -1, "iOS live bridge is not installed")) }
         } else if (!request.active) stop()

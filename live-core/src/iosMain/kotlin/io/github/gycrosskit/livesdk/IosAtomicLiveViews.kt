@@ -293,12 +293,8 @@ class IosAtomicAudienceView(
             userAvatarUrl: String,
             timestampSeconds: Double,
         ) {
-            if (resourcesReleased) return
-            snapshotStore.appendMemberMessage(
-                user = LiveAudienceUserSnapshot(userId, userName, userAvatarUrl),
-                joined = joined,
-                timestampSeconds = timestampSeconds,
-            )
+            if (resourcesReleased || !ownsJoinedSession()) return
+            snapshotStore.memberChanged(userId, userName, joined)
         }
 
         override fun onAudienceMessageDisabled(userId: String, disabled: Boolean) {
@@ -317,6 +313,7 @@ class IosAtomicAudienceView(
 
     /** UI 通过 StateFlow 读取中立快照，Swift 和 UIKit 类型不会越过此状态边界。 */
     override val snapshots: kotlinx.coroutines.flow.StateFlow<LiveAudienceContentSnapshot> get() = snapshotStore.snapshots
+    override val memberJoined get() = snapshotStore.memberJoined
 
     override val snapshot: LiveAudienceContentSnapshot
         get() = snapshotStore.snapshot()
@@ -442,6 +439,7 @@ class IosAtomicAudienceView(
     private fun releaseResources() {
         if (resourcesReleased) return
         resourcesReleased = true
+        snapshotStore.clearMemberJoin()
         snapshotStore.updateInteractionReady(false)
         cleanupAudienceResource("释放房间信息") { roomInfoController.release() }
         cleanupAudienceResource("取消观看协程") { scope.cancel() }

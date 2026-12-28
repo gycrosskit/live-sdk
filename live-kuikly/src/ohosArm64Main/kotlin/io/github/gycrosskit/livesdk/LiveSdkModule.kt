@@ -86,7 +86,7 @@ class LiveSdkModule : Module() {
                 "diagnostic" -> event.toLiveDiagnosticOrNull()?.let { observation ->
                     runCatching { (observer as? LiveDiagnosticObserver)?.onLiveDiagnostic(observation) }
                 }
-                "data" -> if (group in groups) observer.onRestCustomData(group, event.optString("payload"))
+                "data" -> if (group in groups) observer.onCustomMessage(group, event.optString("payload"))
                 "removed" -> if (group in groups) observer.onCurrentUserRemoved(group, event.optString("operatorUserId"))
                 "dismissed" -> if (group in groups) observer.onGroupDismissed(group)
                 "kickedOffline" -> observer.onKickedOffline()
