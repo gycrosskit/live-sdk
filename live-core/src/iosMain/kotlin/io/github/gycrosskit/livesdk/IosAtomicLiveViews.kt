@@ -294,7 +294,7 @@ class IosAtomicAudienceView(
             timestampSeconds: Double,
         ) {
             if (resourcesReleased || !ownsJoinedSession()) return
-            snapshotStore.emitMemberChanged(userId, userName, joined)
+            snapshotStore.emitMemberChanged(userId, userName, joined, userAvatarUrl)
         }
 
         override fun onAudienceMessageDisabled(userId: String, disabled: Boolean) {

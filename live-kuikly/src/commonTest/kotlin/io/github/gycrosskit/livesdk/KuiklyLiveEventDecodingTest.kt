@@ -14,13 +14,16 @@ class KuiklyLiveEventDecodingTest {
     @Test
     fun memberChangesRequireAnExplicitDirectionOnBothBridges() {
         for (joined in listOf(true, false)) {
-            val change = LiveMemberChanged(123, "u", "观众", joined)
+            val change = LiveMemberChanged(123, "u", "观众", joined, "https://example.test/avatar.png?a=1&b=2")
             val event = KuiklyAudienceDelta.MemberChanged(change)
             assertEquals("memberChanged", event.fields()["type"])
             assertEquals(joined, event.fields()["joined"])
+            assertEquals(change.avatarUrl, event.fields()["avatarUrl"])
             assertEquals(change, JSONObject(event.json().toString()).toLiveMemberChanged())
             assertNull(event.json().toLiveAudienceMessages())
         }
+        val legacy = JSONObject("""{"type":"memberChanged","eventId":1,"userId":"u","joined":false}""")
+        assertEquals("", assertNotNull(legacy.toLiveMemberChanged()).avatarUrl)
         val invalid = JSONObject("""{"type":"memberChanged","eventId":1,"userId":"u"}""")
         assertNull(invalid.toLiveMemberChanged())
         assertNull(invalid.put("joined", "false").toLiveMemberChanged())

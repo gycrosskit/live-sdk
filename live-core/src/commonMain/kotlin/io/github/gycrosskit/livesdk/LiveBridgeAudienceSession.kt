@@ -58,7 +58,7 @@ class LiveBridgeAudienceSession internal constructor(
             if (!released && session.isJoined) store.appendMessages(values)
         }
         override fun memberChanged(user: LiveAudienceUserSnapshot, joined: Boolean, timestampSeconds: Double) {
-            if (!released && session.isJoined) store.emitMemberChanged(user.id, user.name, joined)
+            if (!released && session.isJoined) store.emitMemberChanged(user.id, user.name, joined, user.avatarUrl)
         }
         override fun audienceCount(count: Int) {
             if (!released && session.isJoined) store.updateAudienceCount(count)

@@ -1,5 +1,10 @@
 # 更新记录
 
+## 4.0.1（Maven / iOS Git Pod）
+
+- 三端通过 LiveMemberChanged.avatarUrl 和 Kuikly 的 memberChanged 事件传递本次进出房回调中的头像地址。缺失时返回空字符串，宿主可展示默认头像。
+- 接入方使用新版 Maven 重新编译。iOS 配套标签为 native-4.0.1，鸿蒙原生 HAR 沿用 4.0.0。
+
 ## 4.0.0（Maven / iOS Git Pod / OHPM）
 
 - 破坏性变更。用 memberChanged 和 LiveMemberChanged 替换 memberJoined 和 LiveMemberJoined。joined 为 true 表示加入，false 表示离开。三端与宿主同时升级。

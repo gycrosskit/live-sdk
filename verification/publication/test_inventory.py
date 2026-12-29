@@ -19,8 +19,8 @@ class PublicationInventoryTest(unittest.TestCase):
         pod = version("GycLiveNative.podspec", r"^\s*s\.version\s*=\s*'([^']+)'")
         har = version("ohos/live-native/oh-package.json5", r'^\s*"version"\s*:\s*"([^"]+)"')
         app = version("ohos/AppScope/app.json5", r'^\s*"versionName"\s*:\s*"([^"]+)"')
-        self.assertEqual("4.0.0", maven)
-        self.assertEqual("4.0.0", pod)
+        self.assertEqual("4.0.1", maven)
+        self.assertEqual("4.0.1", pod)
         self.assertEqual("4.0.0", har)
         self.assertEqual(har, app)
         self.assertIn(f"`ohpm install @gycrosskit/live-native@{har}`", (ROOT / "README.md").read_text())
@@ -29,7 +29,7 @@ class PublicationInventoryTest(unittest.TestCase):
                       (ROOT / "ohos/live-native/README.md").read_text().splitlines())
 
     def test_room_candidate_and_future_versions_include_jvm_and_all_native_targets(self):
-        for version in ("1.1.3-rc.1", "1.1.3", "1.1.10", "1.2.0", "2.0.0", "2.1.0", "2.1.1", "2.1.2", "2.1.3", "2.1.4", "3.0.0", "4.0.0"):
+        for version in ("1.1.3-rc.1", "1.1.3", "1.1.10", "1.2.0", "2.0.0", "2.1.0", "2.1.1", "2.1.2", "2.1.3", "2.1.4", "3.0.0", "4.0.0", "4.0.1"):
             with self.subTest(version=version):
                 actual = inventory["publications"](version)
                 self.assertEqual(19, len(set(actual)))

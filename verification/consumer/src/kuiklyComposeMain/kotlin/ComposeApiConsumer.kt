@@ -26,5 +26,5 @@ fun ConfiguredLiveVideo(room: String, mode: LivePlaybackMode) {
 fun ConsumeLiveEvent(event: JSONObject) {
     event.dispatchLivePlaybackEvent(LivePlaybackCallbacks())
     event.toLiveAudienceSnapshot()?.messages?.forEach { it.content }
-    event.toLiveMemberChanged()?.userId
+    event.toLiveMemberChanged()?.avatarUrl
 }

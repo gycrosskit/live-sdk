@@ -10,7 +10,7 @@ fun JSONObject.toLiveMemberChanged(): LiveMemberChanged? {
     val userId = opt("userId") as? String ?: return null
     if (id <= 0 || userId.isBlank()) return null
     val joined = opt("joined") as? Boolean ?: return null
-    return LiveMemberChanged(id, userId, optString("nickname"), joined)
+    return LiveMemberChanged(id, userId, optString("nickname"), joined, optString("avatarUrl"))
 }
 
 /** 增量状态快照不含评论，完整快照沿用宽松解析。 */

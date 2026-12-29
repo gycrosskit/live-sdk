@@ -40,14 +40,17 @@ class IosAudienceCommandOwnershipTest {
             observer.onMemberChanged(true, "before", "Before", "", 1.0)
             runCurrent()
             observer.onJoinSucceeded()
-            observer.onMemberChanged(true, "viewer", "Viewer", "", 2.0)
-            observer.onMemberChanged(false, "viewer", "Viewer", "", 2.5)
+            observer.onMemberChanged(true, "viewer", "Viewer", "join.png", 2.0)
+            observer.onMemberChanged(false, "viewer", "Viewer", "leave.png", 2.5)
             runCurrent()
             view.release()
             observer.onMemberChanged(true, "late", "Late", "", 3.0)
             runCurrent()
             assertEquals(
-                listOf(LiveMemberChanged(1, "viewer", "Viewer", true), LiveMemberChanged(2, "viewer", "Viewer", false)),
+                listOf(
+                    LiveMemberChanged(1, "viewer", "Viewer", true, "join.png"),
+                    LiveMemberChanged(2, "viewer", "Viewer", false, "leave.png"),
+                ),
                 changes,
             )
             assertTrue(view.snapshot.messages.isEmpty())
