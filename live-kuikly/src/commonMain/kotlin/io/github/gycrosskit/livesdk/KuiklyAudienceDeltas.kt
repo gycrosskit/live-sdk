@@ -23,7 +23,8 @@ internal sealed interface KuiklyAudienceDelta {
         is Audience -> mapOf("type" to "audienceList", "requestId" to requestId,
             "audience" to users.map { it.toKuiklyUserFields() })
         is MemberChanged -> mapOf("type" to "memberChanged", "eventId" to event.eventId,
-            "userId" to event.userId, "nickname" to event.nickname, "joined" to event.joined)
+            "userId" to event.userId, "nickname" to event.nickname, "joined" to event.joined,
+            "avatarUrl" to event.avatarUrl)
         is Messages -> mapOf("type" to "messageBatch", "replace" to replace,
             "messages" to messages.map { it.toKuiklyMessageFields() })
     }

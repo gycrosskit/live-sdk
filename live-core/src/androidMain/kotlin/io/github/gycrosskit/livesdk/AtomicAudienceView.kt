@@ -581,7 +581,7 @@ class AtomicAudienceView(
     private fun memberChanged(userInfo: LiveUserInfo, joined: Boolean) {
         AtomicMainThread.run {
             if (!interactionStoresReleased && session.isJoined) {
-                snapshotStore.emitMemberChanged(userInfo.userID, userInfo.userName, joined)
+                snapshotStore.emitMemberChanged(userInfo.userID, userInfo.userName, joined, userInfo.avatarURL)
             }
         }
     }

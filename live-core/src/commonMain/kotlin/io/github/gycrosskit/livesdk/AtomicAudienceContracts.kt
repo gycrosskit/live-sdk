@@ -86,12 +86,14 @@ data class LiveAudienceMessageSnapshot(
  * @property userId SDK 用户 ID。
  * @property nickname 事件发生时的展示名，允许为空。
  * @property joined true 为加入，false 为离开。
+ * @property avatarUrl 本次 SDK 回调中的成员头像地址，缺失时为空字符串。
  */
 data class LiveMemberChanged(
     val eventId: Long,
     val userId: String,
     val nickname: String,
     val joined: Boolean,
+    val avatarUrl: String = "",
 )
 
 /** 一次观众名单查询的结果，requestId 由页面在每次打开时生成。 */
