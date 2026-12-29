@@ -126,7 +126,10 @@ class LiveBridgeAudienceSessionTest {
             platform.observer.memberChanged(user, false, 3.0)
             runCurrent()
             assertEquals(
-                listOf(LiveMemberChanged(1, "member", "name", true), LiveMemberChanged(2, "member", "name", false)),
+                listOf(
+                    LiveMemberChanged(1, "member", "name", true, "avatar"),
+                    LiveMemberChanged(2, "member", "name", false, "avatar"),
+                ),
                 changes,
             )
             platform.observer.memberChanged(user, true, 4.0)

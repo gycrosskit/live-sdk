@@ -157,9 +157,9 @@ internal class LiveAudienceSnapshotStore(
     fun appendMessage(message: LiveAudienceMessageSnapshot): Boolean =
         appendMessages(listOf(message)) > 0
 
-    fun emitMemberChanged(userId: String, nickname: String, joined: Boolean) {
+    fun emitMemberChanged(userId: String, nickname: String, joined: Boolean, avatarUrl: String = "") {
         if (memberEventsClosed || memberEvents.subscriptionCount.value == 0) return
-        memberEvents.tryEmit(LiveMemberChanged(++memberSequence, userId, nickname, joined))
+        memberEvents.tryEmit(LiveMemberChanged(++memberSequence, userId, nickname, joined, avatarUrl))
     }
 
     fun closeMemberEvents() {
